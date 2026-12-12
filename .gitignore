@@ -1,0 +1,28 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ---- 缓存与临时 ----
+.cache/
+*.tmp
+*.log
+
+# ---- 敏感信息（绝不提交） ----
+.env
+.env.*
+!.env.example
+models.json
+*models.json
+
+# ---- 本地 IDE / 系统 ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# ---- 待人工确认的发布记录（含个人运营数据，默认不入库） ----
+analytics/*.json
+!analytics/.gitkeep

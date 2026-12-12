@@ -1,0 +1,244 @@
+{
+  "generated_at": "2026-12-12T09:11:09+00:00",
+  "pool": [],
+  "backup": [
+    {
+      "rank": 1,
+      "id": "ax-2612.17347v1",
+      "title": "MI-MMSearch: Multi-Image Vision Centric Benchmark for Multimodal Agentic Search",
+      "url": "https://arxiv.org/abs/2612.17347v1",
+      "source": "arXiv",
+      "published_at": "2026-12-10T18:59:59Z",
+      "published_at_bj": "2026-12-11 02:59",
+      "credibility": "high",
+      "heat_evidence": null,
+      "metrics": {},
+      "score": {
+        "relevance": 25.0,
+        "utility": 12.2,
+        "curiosity": 9.2,
+        "technical": 11.5,
+        "credibility": 15.0,
+        "originality": 6.5,
+        "total": 79.4
+      },
+      "status": "备选池"
+    },
+    {
+      "rank": 2,
+      "id": "ax-2612.17333v1",
+      "title": "Mini-Frontier-Lab: Can Agents Automate AI Research and Train Language Models from Scratch?",
+      "url": "https://arxiv.org/abs/2612.17333v1",
+      "source": "arXiv",
+      "published_at": "2026-12-10T18:59:30Z",
+      "published_at_bj": "2026-12-11 02:59",
+      "credibility": "high",
+      "heat_evidence": null,
+      "metrics": {},
+      "score": {
+        "relevance": 25.0,
+        "utility": 9.6,
+        "curiosity": 7.0,
+        "technical": 14.5,
+        "credibility": 15.0,
+        "originality": 6.5,
+        "total": 77.6
+      },
+      "status": "备选池"
+    },
+    {
+      "rank": 3,
+      "id": "gh-1129940957",
+      "title": "headroomlabs-ai/headroom — Compress tool outputs, logs, files, and RAG chunks before they reach the LLM. 20% fewer tokens for coding agents, 60-95% fewer tokens for JSON, same answers. Library, proxy, MCP server.",
+      "url": "https://github.com/headroomlabs-ai/headroom",
+      "source": "GitHub",
+      "published_at": "2026-01-07T19:58:51Z",
+      "published_at_bj": "2026-01-08 03:58",
+      "credibility": "high",
+      "heat_evidence": "GitHub stars=81942 forks=6481（采集于 2026-12-12T08:14:37+00:00）",
+      "metrics": {
+        "stars": 81942,
+        "forks": 6481,
+        "open_issues": 363,
+        "language": "Python"
+      },
+      "score": {
+        "relevance": 25.0,
+        "utility": 15.2,
+        "curiosity": 7.0,
+        "technical": 9.0,
+        "credibility": 15.0,
+        "originality": 5.0,
+        "total": 76.2
+      },
+      "status": "备选池"
+    },
+    {
+      "rank": 4,
+      "id": "gh-626805178",
+      "title": "langgenius/dify — Build Agentic workflows, RAG pipelines, with rich AI model and tool support on one collaborative workspace. Deploy on cloud, VPC, or self-hosted, so teams move from prototype to production without rebuilding the stack.",
+      "url": "https://github.com/langgenius/dify",
+      "source": "GitHub",
+      "published_at": "2023-04-12T07:40:24Z",
+      "published_at_bj": "2023-04-12 15:40",
+      "credibility": "high",
+      "heat_evidence": "GitHub stars=162879 forks=25765（采集于 2026-12-12T08:14:37+00:00）",
+      "metrics": {
+        "stars": 162879,
+        "forks": 25765,
+        "open_issues": 1488,
+        "language": "Python"
+      },
+      "score": {
+        "relevance": 24.3,
+        "utility": 15.2,
+        "curiosity": 7.0,
+        "technical": 9.0,
+        "credibility": 15.0,
+        "originality": 5.0,
+        "total": 75.5
+      },
+      "status": "备选池"
+    },
+    {
+      "rank": 5,
+      "id": "hn-50856791",
+      "title": "Show HN: Local agent memory that learns from agent trajectories, in Rust",
+      "url": "https://github.com/A79-ai/ampup-memory",
+      "source": "Hacker News",
+      "published_at": "2026-12-11T18:12:12Z",
+      "published_at_bj": "2026-12-12 02:12",
+      "credibility": "high",
+      "heat_evidence": "HN points=12, comments=5（采集于 2026-12-12T08:14:36+00:00）",
+      "metrics": {
+        "points": 12,
+        "comments": 5
+      },
+      "score": {
+        "relevance": 25.0,
+        "utility": 12.2,
+        "curiosity": 7.0,
+        "technical": 7.5,
+        "credibility": 15.0,
+        "originality": 8.0,
+        "total": 74.7
+      },
+      "status": "备选池"
+    },
+    {
+      "rank": 6,
+      "id": "ax-2612.17336v1",
+      "title": "Agentic Video Motion Editing with Point Tracks",
+      "url": "https://arxiv.org/abs/2612.17336v1",
+      "source": "arXiv",
+      "published_at": "2026-12-10T18:59:33Z",
+      "published_at_bj": "2026-12-11 02:59",
+      "credibility": "high",
+      "heat_evidence": null,
+      "metrics": {},
+      "score": {
+        "relevance": 25.0,
+        "utility": 9.6,
+        "curiosity": 7.0,
+        "technical": 10.0,
+        "credibility": 15.0,
+        "originality": 8.0,
+        "total": 74.6
+      },
+      "status": "备选池"
+    },
+    {
+      "rank": 7,
+      "id": "gh-979115477",
+      "title": "bytedance/deer-flow — An open-source long-horizon SuperAgent harness that researches, codes, and creates. With the help of sandboxes, memories, tools, skill, subagents and message gateway, it handles different levels of tasks that could take minutes to hours.",
+      "url": "https://github.com/bytedance/deer-flow",
+      "source": "GitHub",
+      "published_at": "2025-05-07T02:50:19Z",
+      "published_at_bj": "2025-05-07 10:50",
+      "credibility": "high",
+      "heat_evidence": "GitHub stars=86380 forks=12233（采集于 2026-12-12T08:14:37+00:00）",
+      "metrics": {
+        "stars": 86380,
+        "forks": 12233,
+        "open_issues": 1025,
+        "language": "Python"
+      },
+      "score": {
+        "relevance": 25.0,
+        "utility": 12.6,
+        "curiosity": 7.0,
+        "technical": 9.0,
+        "credibility": 15.0,
+        "originality": 5.0,
+        "total": 73.6
+      },
+      "status": "备选池"
+    },
+    {
+      "rank": 8,
+      "id": "of-nvid-gs-nvidia-com-blog-developers-simulation-frontier-ai-agents-",
+      "title": "Into the Omniverse: How Developers Turn Ideas Into Simulations With Frontier AI Agents",
+      "url": "https://blogs.nvidia.com/blog/developers-simulation-frontier-ai-agents/",
+      "source": "NVIDIA Blog",
+      "published_at": "Thu, 10 Dec 2026 17:00:35 +0000",
+      "published_at_bj": "Thu, 10 Dec 2026 17:00:35 +0000",
+      "credibility": "high",
+      "heat_evidence": null,
+      "metrics": {},
+      "score": {
+        "relevance": 25.0,
+        "utility": 7.0,
+        "curiosity": 9.2,
+        "technical": 8.5,
+        "credibility": 15.0,
+        "originality": 6.5,
+        "total": 71.2
+      },
+      "status": "备选池"
+    },
+    {
+      "rank": 9,
+      "id": "ax-2612.17271v1",
+      "title": "Intervened partial replay for multi-turn agent trajectory repair",
+      "url": "https://arxiv.org/abs/2612.17271v1",
+      "source": "arXiv",
+      "published_at": "2026-12-10T18:41:41Z",
+      "published_at_bj": "2026-12-11 02:41",
+      "credibility": "high",
+      "heat_evidence": null,
+      "metrics": {},
+      "score": {
+        "relevance": 22.2,
+        "utility": 9.6,
+        "curiosity": 9.2,
+        "technical": 10.0,
+        "credibility": 15.0,
+        "originality": 5.0,
+        "total": 71.0
+      },
+      "status": "备选池"
+    },
+    {
+      "rank": 10,
+      "id": "ax-2612.17231v1",
+      "title": "Typed Plans, Lightweight Judges: Rethinking Representation and Verification in Tool-Calling Agents",
+      "url": "https://arxiv.org/abs/2612.17231v1",
+      "source": "arXiv",
+      "published_at": "2026-12-10T18:13:41Z",
+      "published_at_bj": "2026-12-11 02:13",
+      "credibility": "high",
+      "heat_evidence": null,
+      "metrics": {},
+      "score": {
+        "relevance": 19.8,
+        "utility": 12.2,
+        "curiosity": 7.0,
+        "technical": 11.5,
+        "credibility": 15.0,
+        "originality": 5.0,
+        "total": 70.5
+      },
+      "status": "备选池"
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "collected_at": "2026-12-12T08:14:49+00:00",
+  "counts": {
+    "hn": 40,
+    "github": 30,
+    "hf": 25,
+    "arxiv": 25,
+    "official": 25
+  },
+  "official_status": {
+    "OpenAI": "PASS",
+    "Google DeepMind": "PASS",
+    "Hugging Face Blog": "PASS",
+    "Microsoft Research": "PASS",
+    "NVIDIA Blog": "PASS",
+    "Anthropic": "BLOCKED",
+    "Meta AI": "BLOCKED"
+  },
+  "fetch_summary": {
+    "PASS": 9,
+    "FAIL": 2
+  },
+  "fetch_entries": [
+    {
+      "url": "https://hn.algolia.com/api/v1/search_by_date",
+      "status": "PASS",
+      "http": 200,
+      "note": "",
+      "ms": 816
+    },
+    {
+      "url": "https://api.github.com/search/repositories",
+      "status": "PASS",
+      "http": 200,
+      "note": "",
+      "ms": 1338
+    },
+    {
+      "url": "https://huggingface.co/api/models",
+      "status": "PASS",
+      "http": 200,
+      "note": "",
+      "ms": 401
+    },
+    {
+      "url": "https://export.arxiv.org/api/query",
+      "status": "PASS",
+      "http": 200,
+      "note": "",
+      "ms": 795
+    },
+    {
+      "url": "https://openai.com/news/rss.xml",
+      "status": "PASS",
+      "http": 200,
+      "note": "",
+      "ms": 1300
+    },
+    {
+      "url": "https://deepmind.google/blog/rss.xml",
+      "status": "PASS",
+      "http": 200,
+      "note": "",
+      "ms": 293
+    },
+    {
+      "url": "https://huggingface.co/blog/feed.xml",
+      "status": "PASS",
+      "http": 200,
+      "note": "",
+      "ms": 321
+    },
+    {
+      "url": "https://www.microsoft.com/en-us/research/feed/",
+      "status": "PASS",
+      "http": 200,
+      "note": "",
+      "ms": 3189
+    },
+    {
+      "url": "https://blogs.nvidia.com/feed/",
+      "status": "PASS",
+      "http": 200,
+      "note": "",
+      "ms": 363
+    },
+    {
+      "url": "https://www.anthropic.com/news.rss",
+      "status": "FAIL",
+      "http": 404,
+      "note": "<!DOCTYPE html><html id=\"__next_error__\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/><link rel=\"preload\" as=\"script\" fetchPriority=\"low\" href=\"/_n",
+      "ms": 1686
+    },
+    {
+      "url": "https://ai.meta.com/blog/rss/",
+      "status": "FAIL",
+      "http": 400,
+      "note": "<!DOCTYPE html><html lang=\"en\" id=\"facebook\"><head><title>Error</title><meta charset=\"utf-8\" /><meta http-equiv=\"Cache-Control\" content=\"no-cache\" /><meta name=\"robots\" content=\"noindex,nofollow\" /><s",
+      "ms": 616
+    }
+  ]
+}

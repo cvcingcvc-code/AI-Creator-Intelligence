@@ -1,0 +1,15 @@
+{
+  "calls": 7,
+  "failures": 2,
+  "prompt_tokens": 3263,
+  "completion_tokens": 13252,
+  "total_tokens": 16515,
+  "latency_ms": 792230,
+  "by_kind": {
+    "research": {
+      "prompt": 3263,
+      "completion": 13252,
+      "calls": 7
+    }
+  }
+}

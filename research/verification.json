@@ -1,0 +1,248 @@
+{
+  "summary": {
+    "VERIFIED": 24
+  },
+  "results": [
+    {
+      "url": "https://www.microsoft.com/en-us/research/podcast/can-ai-help-build-a-healthier-future/",
+      "host": "www.microsoft.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Can AI help build a healthier future?",
+      "id": "of-micr-en-us-research-podcast-can-ai-help-build-a-healthier-future-"
+    },
+    {
+      "url": "https://blogs.nvidia.com/blog/perplexity-computer-accelerated-computing-productivity/",
+      "host": "blogs.nvidia.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Perplexity Computer Runs on NVIDIA Accelerated Computing, Speeding Productivity at NVIDIA",
+      "id": "of-nvid-blog-perplexity-computer-accelerated-computing-productivity-"
+    },
+    {
+      "url": "https://deepmind.google/blog/nano-banana-3-brings-precise-creative-control-to-your-images/",
+      "host": "deepmind.google",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Nano Banana 3 brings precise creative control to your images",
+      "id": "of-goog-ano-banana-3-brings-precise-creative-control-to-your-images-"
+    },
+    {
+      "url": "https://deepmind.google/blog/cellgemma-predicting-cell-responses-to-help-accelerate-cancer-research/",
+      "host": "deepmind.google",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "CellGemma: Predicting cell responses to help accelerate cancer research",
+      "id": "of-goog-redicting-cell-responses-to-help-accelerate-cancer-research-"
+    },
+    {
+      "url": "https://www.microsoft.com/en-us/research/podcast/microsoft-research-focus-edition-98/",
+      "host": "www.microsoft.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Microsoft Research Focus – Edition #98",
+      "id": "of-micr--en-us-research-podcast-microsoft-research-focus-edition-98-"
+    },
+    {
+      "url": "https://huggingface.co/blog/nvidia/open-data-behind-nemotron-models",
+      "host": "huggingface.co",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "The Open Data Behind Nemotron Models",
+      "id": "of-hugg--huggingface-co-blog-nvidia-open-data-behind-nemotron-models"
+    },
+    {
+      "url": "https://deepmind.google/blog/accurate-robust-transcription-for-real-world-audio/",
+      "host": "deepmind.google",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 0.8,
+      "checked_at": null,
+      "title": "Accurate, robust transcription for real-world audio",
+      "id": "of-goog-gle-blog-accurate-robust-transcription-for-real-world-audio-"
+    },
+    {
+      "url": "https://blogs.nvidia.com/blog/developers-simulation-frontier-ai-agents/",
+      "host": "blogs.nvidia.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Into the Omniverse: How Developers Turn Ideas Into Simulations With Frontier AI Agents",
+      "id": "of-nvid-gs-nvidia-com-blog-developers-simulation-frontier-ai-agents-"
+    },
+    {
+      "url": "https://huggingface.co/blog/allenai/google-cloud-neurips",
+      "host": "huggingface.co",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Training the next Olmo with Google Cloud TPUs",
+      "id": "of-hugg-https-huggingface-co-blog-allenai-google-cloud-neurips"
+    },
+    {
+      "url": "https://openai.com/index/investing-in-san-francisco-housing",
+      "host": "openai.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Investing in San Francisco",
+      "id": "of-open-https-openai-com-index-investing-in-san-francisco-housing"
+    },
+    {
+      "url": "https://openai.com/index/honoring-human-rights-defenders",
+      "host": "openai.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Honoring human rights defenders",
+      "id": "of-open-https-openai-com-index-honoring-human-rights-defenders"
+    },
+    {
+      "url": "https://deepmind.google/blog/alphafold-kinome-mapping-the-internal-wiring-of-the-cell/",
+      "host": "deepmind.google",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "AlphaFold Kinome: Mapping the internal wiring of the cell",
+      "id": "of-goog-og-alphafold-kinome-mapping-the-internal-wiring-of-the-cell-"
+    },
+    {
+      "url": "https://openai.com/policies/au-privacy-information",
+      "host": "openai.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Additional privacy information for Australian users",
+      "id": "of-open-https-openai-com-policies-au-privacy-information"
+    },
+    {
+      "url": "https://huggingface.co/blog/qvac/transcribepsy2",
+      "host": "huggingface.co",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "QVAC TranscribePsy2: More Accurate Multilingual Speech Recognition, from Phone to GPU",
+      "id": "of-hugg-https-huggingface-co-blog-qvac-transcribepsy2"
+    },
+    {
+      "url": "https://blogs.nvidia.com/blog/gtc-washington-dc-gilad-shainer/",
+      "host": "blogs.nvidia.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "NVIDIA’s Gilad Shainer: The Network Connects Racks of Servers Into ‘One Computer’",
+      "id": "of-nvid-https-blogs-nvidia-com-blog-gtc-washington-dc-gilad-shainer-"
+    },
+    {
+      "url": "https://www.microsoft.com/en-us/research/blog/forgotten-or-just-hidden-stress-testing-how-ai-models-unlearn/",
+      "host": "www.microsoft.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Forgotten, or just hidden? Stress testing how AI models unlearn",
+      "id": "of-micr-rgotten-or-just-hidden-stress-testing-how-ai-models-unlearn-"
+    },
+    {
+      "url": "https://www.microsoft.com/en-us/research/blog/tokeneconomizer-learning-from-experience-to-make-ai-coding-agents-more-efficient/",
+      "host": "www.microsoft.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "TokenEconomizer: Learning from Experience to Make AI Coding Agents More Efficient",
+      "id": "of-micr-ing-from-experience-to-make-ai-coding-agents-more-efficient-"
+    },
+    {
+      "url": "https://blogs.nvidia.com/blog/reindustrializing-america-advanced-semiconductors-supply-chains/",
+      "host": "blogs.nvidia.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "American Manufacturing Needs You, NVIDIA’s Suppliers Say",
+      "id": "of-nvid-dustrializing-america-advanced-semiconductors-supply-chains-"
+    },
+    {
+      "url": "https://blogs.nvidia.com/blog/neurips-open-models-research/",
+      "host": "blogs.nvidia.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "NVIDIA Open Models Invite Researchers to Break Ground Across Fields",
+      "id": "of-nvid-https-blogs-nvidia-com-blog-neurips-open-models-research-"
+    },
+    {
+      "url": "https://openai.com/index/introducing-gpt-6-3-astra",
+      "host": "openai.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Introducing GPT‑6.3 Astra",
+      "id": "of-open-https-openai-com-index-introducing-gpt-6-3-astra"
+    },
+    {
+      "url": "https://deepmind.google/blog/canos-pst-and-canos-switch-easing-power-grid-congestion/",
+      "host": "deepmind.google",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Easing power grid congestion",
+      "id": "of-goog-log-canos-pst-and-canos-switch-easing-power-grid-congestion-"
+    },
+    {
+      "url": "https://www.microsoft.com/en-us/research/blog/research-shaping-the-future-of-ai-microsoft-at-neurips-2026/",
+      "host": "www.microsoft.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Research Shaping the Future of AI: Microsoft at NeurIPS 2026",
+      "id": "of-micr-research-shaping-the-future-of-ai-microsoft-at-neurips-2026-"
+    },
+    {
+      "url": "https://openai.com/business/customer-stories/mozilla-firefox-security",
+      "host": "openai.com",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "How Mozilla used GPT-6 Cyber to find 146 Firefox bugs",
+      "id": "of-open-penai-com-business-customer-stories-mozilla-firefox-security"
+    },
+    {
+      "url": "https://huggingface.co/blog/training-swarms-part-2",
+      "host": "huggingface.co",
+      "status": "VERIFIED",
+      "http": 200,
+      "overlap": 1.0,
+      "checked_at": null,
+      "title": "Swarms, Solos, Messageboards, and Artifactory: When does it help to let a swarm talk?",
+      "id": "of-hugg-https-huggingface-co-blog-training-swarms-part-2"
+    }
+  ],
+  "checked": 24
+}
