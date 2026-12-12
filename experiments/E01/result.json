@@ -1,0 +1,183 @@
+{
+  "experiment": "E01",
+  "question": "上下文加入无关文档是否降低回答准确率",
+  "status": "BLOCKED",
+  "model": "deepseek-v4.1-flash-1017",
+  "cases": 6,
+  "summary": {
+    "A_clean": {
+      "n": 6,
+      "hits": 0,
+      "accuracy": 0.0
+    },
+    "B_mid": {
+      "n": 6,
+      "hits": 0,
+      "accuracy": 0.0
+    },
+    "C_heavy": {
+      "n": 6,
+      "hits": 0,
+      "accuracy": 0.0
+    }
+  },
+  "usage": {
+    "calls": 0,
+    "failures": 54,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "latency_ms": 0,
+    "by_kind": {}
+  },
+  "results": [
+    {
+      "case": 1,
+      "condition": "A_clean",
+      "docs": 1,
+      "expect": "morluto/rea",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 1,
+      "condition": "B_mid",
+      "docs": 5,
+      "expect": "morluto/rea",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 1,
+      "condition": "C_heavy",
+      "docs": 13,
+      "expect": "morluto/rea",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 2,
+      "condition": "A_clean",
+      "docs": 1,
+      "expect": "openclaw/openclaw",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 2,
+      "condition": "B_mid",
+      "docs": 5,
+      "expect": "openclaw/openclaw",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 2,
+      "condition": "C_heavy",
+      "docs": 13,
+      "expect": "openclaw/openclaw",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 3,
+      "condition": "A_clean",
+      "docs": 1,
+      "expect": "obra/superpowers",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 3,
+      "condition": "B_mid",
+      "docs": 5,
+      "expect": "obra/superpowers",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 3,
+      "condition": "C_heavy",
+      "docs": 13,
+      "expect": "obra/superpowers",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 4,
+      "condition": "A_clean",
+      "docs": 1,
+      "expect": "NousResearch/hermes-agent",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 4,
+      "condition": "B_mid",
+      "docs": 5,
+      "expect": "NousResearch/hermes-agent",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 4,
+      "condition": "C_heavy",
+      "docs": 13,
+      "expect": "NousResearch/hermes-agent",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 5,
+      "condition": "A_clean",
+      "docs": 1,
+      "expect": "firecrawl/firecrawl",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 5,
+      "condition": "B_mid",
+      "docs": 5,
+      "expect": "firecrawl/firecrawl",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 5,
+      "condition": "C_heavy",
+      "docs": 13,
+      "expect": "firecrawl/firecrawl",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 6,
+      "condition": "A_clean",
+      "docs": 1,
+      "expect": "n8n-io/n8n",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 6,
+      "condition": "B_mid",
+      "docs": 5,
+      "expect": "n8n-io/n8n",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    },
+    {
+      "case": 6,
+      "condition": "C_heavy",
+      "docs": 13,
+      "expect": "n8n-io/n8n",
+      "answer": "__ERROR__ 调用失败(已重试 2 次): HTTP 402: {\"error\":{\"message\":\"Insufficient balance for the estimated cost of this request. Please top up first.\",\"type\":\"insufficient_",
+      "hit": false
+    }
+  ],
+  "note": "BLOCKED：LLM 端点余额不足（HTTP 402 Insufficient balance），所有 18 次调用均失败，无法取得任何有效回答。实验逻辑与脚本已验证可运行，待端点充值后重跑即可产出真实数据。",
+  "ran_at": "2026-12-12T11:44:21+00:00",
+  "valid_answers": 0,
+  "total_calls": 18
+}

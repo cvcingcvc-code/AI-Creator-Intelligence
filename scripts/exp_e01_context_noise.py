@@ -114,16 +114,33 @@ def main() -> int:
             "accuracy": round(hits / len(rows), 3) if rows else 0,
         }
 
+    # 状态判定：只有拿到有效答案（非 __ERROR__）才算真实验
+    valid = [r for r in results if not r["answer"].startswith("__ERROR__")]
+    if not valid:
+        status = "BLOCKED"
+        if any("402" in r["answer"] or "Insufficient" in r["answer"] for r in results):
+            status_note = "BLOCKED：LLM 端点余额不足（HTTP 402 Insufficient balance），无法取得任何有效回答。"
+        else:
+            status_note = "BLOCKED：所有调用均失败，未取得有效回答。"
+    elif len(valid) < len(results):
+        status = "PASS"
+        status_note = f"部分调用失败（{len(results)-len(valid)}/{len(results)}），仅对有效回答统计。"
+    else:
+        status = "PASS"
+        status_note = "全部调用成功。"
+
     out = {
         "experiment": "E01",
         "question": "上下文加入无关文档是否降低回答准确率",
-        "status": "PASS" if results else "FAIL",
+        "status": status,
         "model": client.model,
         "cases": len(cases),
+        "valid_answers": len(valid),
+        "total_calls": len(results),
         "summary": summary,
         "usage": client.usage.as_dict(),
         "results": results,
-        "note": "判定为规则匹配（答案包含期望实体），未使用模型二次判分。样本量小，仅作方向性观察。",
+        "note": "判定为规则匹配（答案包含期望实体），未使用模型二次判分。样本量小，仅作方向性观察。" + status_note,
         "ran_at": store.now_iso(),
     }
     st.save_json("experiments/E01/result.json", out)
