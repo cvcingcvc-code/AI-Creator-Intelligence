@@ -13,3 +13,11 @@ python3.12 -m venv .venv
 访问本机 8765 端口，点击「执行今日工作流」。需要可访问的公开信息源。付费模型默认关闭。生成的是待人工复核的草稿，规则检查和同源版本匹配不等于独立事实核验。数据仅保存在本机 `data/`。不读取其他应用的配置或登录状态。
 
 网页使用同源静态 JS、CSS 和 SVG，省去 Windows 上安装 Node 和启动第二个服务。后端采用 FastAPI、SQLAlchemy、SQLite、Alembic、APScheduler、Pillow。
+
+## 日常与开发
+
+- [第一次使用指南](第一次使用指南.md) · [部署与备份](DEPLOYMENT.md) · [测试报告](TEST_REPORT.md)
+- [项目进度](PROJECT_STATUS.md) · [版本记录](CHANGELOG.md) · [路线图](ROADMAP.md) · [任务清单](TASKS.md)
+- [架构](ARCHITECTURE.md) · [数据](DATABASE.md) · [HTTP API](API.md) · [开发交接](HANDOFF.md)
+
+运行离线回归用 `.venv/bin/python -m unittest discover -s tests -v`。浏览器回归需另备 Playwright、Chromium 与 Pillow，执行 `python tests/browser.py`。测试会联网读取公开来源，用独立临时数据库；不会执行真实平台写入。

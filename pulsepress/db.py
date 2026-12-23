@@ -1,4 +1,5 @@
 """PulsePress local store. All display dates and job slots use Asia/Shanghai."""
+
 import os
 from datetime import datetime
 from pathlib import Path
@@ -33,8 +34,10 @@ meta = sa.MetaData()
 
 
 def table(name, fields, *unique):
-    cols = [sa.Column("id", sa.Integer, primary_key=True),
-            sa.Column("created", sa.String(40), default=now, nullable=False)]
+    cols = [
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("created", sa.String(40), default=now, nullable=False),
+    ]
     for item in fields.split():
         key, _, kind = item.partition(":")
         types = dict(i=sa.Integer, f=sa.Float, j=sa.JSON, b=sa.Boolean)
@@ -49,17 +52,31 @@ sources = table("sources", "name url kind trust:i enabled:b status checked error
 keywords = table("keywords", "kind word", "kind word")
 industries = table("industries", "name terms:j", "name")
 events = table("events", "title signature tags:j analysis:j updated parent:@events", "signature")
-raw = table("raw_items", "title url source:@sources published summary tags:j terms:j trust:i heat:i event:@events status title_key fingerprint", "url", "title_key", "fingerprint")
+raw = table(
+    "raw_items",
+    "title url source:@sources published summary tags:j terms:j trust:i heat:i event:@events status title_key fingerprint",
+    "url",
+    "title_key",
+    "fingerprint",
+)
 links = table("event_sources", "event:@events item:@raw_items", "event item")
 topics = table("topics", "event:@events angle score:i stage", "event")
 scores = table("topic_scores", "topic:@topics parts:j total:i")
 notes = table("research_notes", "topic:@topics evidence:j status findings:j updated", "topic")
 cards = table("knowledge_cards", "topic:@topics concept explanation sample caution", "topic")
-articles = table("articles", "topic:@topics platform title titles:j intro body tags comment state fact_check review:j updated rev:i", "topic platform")
+articles = table(
+    "articles",
+    "topic:@topics platform title titles:j intro body tags comment state fact_check review:j updated rev:i",
+    "topic platform",
+)
 versions = table("article_versions", "article:@articles rev:i snapshot:j", "article rev")
 assets = table("visual_assets", "article:@articles position:i kind heading content template accent updated")
 drafts = table("drafts", "article:@articles rev:i status updated", "article")
-distribution = table("distribution_jobs", "article:@articles rev:i channel status error remote_id updated", "article rev channel")
+distribution = table(
+    "distribution_jobs",
+    "article:@articles rev:i channel status error remote_id updated",
+    "article rev channel",
+)
 published = table("publish_records", "article:@articles url rev:i", "article", "url")
 performance = table("performance", "article:@articles metrics:j")
 styles = table("style_profiles", "name content prefs:j")
@@ -83,7 +100,9 @@ def rows(c, t, where=None, order=None, limit=None):
 
 
 def one(c, t, **filters):
-    return next(iter(rows(c, t, sa.and_(sa.true(), *(t.c[k] == v for k, v in filters.items())), limit=1)), None)
+    return next(
+        iter(rows(c, t, sa.and_(sa.true(), *(t.c[k] == v for k, v in filters.items())), limit=1)), None
+    )
 
 
 def add(c, t, **data):
@@ -102,9 +121,21 @@ def put(c, t, keys, **data):
     return add(c, t, **keys, **data)
 
 
-DEFAULT = dict(mode="半自动", paused=False, interval=120, times=["06:30","07:00","07:30","08:00","08:30","21:00"],
-               limits=[20,10,5,2,3], weights=[15,15,15,15,15,10,10,5], minimum=45,
-               language="全部", region="全球", watermark="小北的AI实验室", prompt="像朋友聊天，用具体生活场景讲清技术，不虚构经历。", tokens=0, budget=0.0)
+DEFAULT = dict(
+    mode="半自动",
+    paused=False,
+    interval=120,
+    times=["06:30", "07:00", "07:30", "08:00", "08:30", "21:00"],
+    limits=[20, 10, 5, 2, 3],
+    weights=[15, 15, 15, 15, 15, 10, 10, 5],
+    minimum=45,
+    language="全部",
+    region="全球",
+    watermark="小北的AI实验室",
+    prompt="像朋友聊天，用具体生活场景讲清技术，不虚构经历。",
+    tokens=0,
+    budget=0.0,
+)
 
 
 def config(c):
@@ -114,12 +145,16 @@ def config(c):
 def init():
     from alembic import command
     from alembic.config import Config
+
     from collector import seed
+
     cfg = Config()
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     with engine.begin() as c:
         cfg.attributes["connection"] = c
         command.upgrade(cfg, "head")
         seed(c)
+
+
 vectors = table("article_vectors", "article:@articles rev:i model embedding:j", "article rev model")
 backgrounds = table("backgrounds", "asset:@visual_assets filename", "asset")

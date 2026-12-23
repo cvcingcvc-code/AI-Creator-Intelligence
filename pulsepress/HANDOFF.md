@@ -1,0 +1,15 @@
+# 开发交接
+
+仅在 codex/pulsepress 分支、pulsepress 目录迭代。确认 git status 和 HEAD，先读 AGENTS.md。不要改根项目、main 或自动合并。
+
+## 重启与复测
+
+1. 按 README 准备 Python 3.12 与字体，执行 `.venv/bin/python main.py`。检查 /api/state 和中文首页，端口默认 8765。
+2. 执行 `.venv/bin/python -m unittest discover -s tests -v`。用具备 Playwright、Pillow、Chromium 的 Python 执行 `python tests/browser.py`。联网测试有真实数量门槛，独立启动临时数据库和随机端口。
+3. 改动涉及数据时先 `.venv/bin/python backup.py save`。备份和测试产物不得加入 Git。
+4. 优先看「自动化任务」日志和「全球热点雷达」每个来源的最近错误。检查配置开关与费用上限，禁用付费的状态也必须能从头跑通。
+5. Git 推送仅允许 `git push origin HEAD:refs/heads/codex/pulsepress`，不强推。若云环境固定在旧 SHA，先核对远端头与工作区差异。
+
+## 首要风险
+
+本地模板有限，批量结果可能雷同；规则会标注历史相似度，仍应逐篇人工复核。研究只保留短摘要，不能从同源链接推断独立证实。外部授权和网络范围见 TEST_REPORT.md。真实 API 联调需要单独许可，保留手工入口。

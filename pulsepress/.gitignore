@@ -10,3 +10,6 @@ data/
 __pycache__/
 *.log
 test-results/
+
+wheels/
+*.zip

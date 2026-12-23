@@ -1,5 +1,6 @@
 import base64
 import os
+import re
 import secrets
 import sys
 import threading
@@ -9,428 +10,568 @@ from datetime import datetime
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Request, Response, HTTPException
-from fastapi.responses import JSONResponse, FileResponse, HTMLResponse
+import uvicorn
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
-import uvicorn
 
+import collector
 import db as d
 import editorial as ed
-import collector
 import exports
 import jobs
+import models
+import optimizer
 import visuals
 import wechat
-import optimizer
-import models
-import re
 
 
 @asynccontextmanager
 async def lifespan(app):
-    with (d.DATA/"worker.lock").open("a+b") as lock:
-        if sys.platform=="win32":
+    with (d.DATA / "worker.lock").open("a+b") as lock:
+        if sys.platform == "win32":
             import msvcrt
-            msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         d.init()
         jobs.start()
         yield
         jobs.shutdown()
 
 
-app=FastAPI(title="北辰智能内容引擎",lifespan=lifespan)
-app.mount("/static",StaticFiles(directory=d.ROOT/"static"),name="static")
+app = FastAPI(title="北辰智能内容引擎", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=d.ROOT / "static"), name="static")
 
 
 @app.middleware("http")
-async def protect(request:Request,call_next):
-    host=request.headers.get("host","")
-    origin=request.headers.get("origin")
-    pwd=os.getenv("PULSE_PASSWORD")
-    if not pwd and host.split(":")[0] not in ("localhost","127.0.0.1","testserver"):
-        return Response("Use localhost or configure PULSE_PASSWORD",403)
+async def protect(request: Request, call_next):
+    host = request.headers.get("host", "")
+    origin = request.headers.get("origin")
+    pwd = os.getenv("PULSE_PASSWORD")
+    if not pwd and host.split(":")[0] not in ("localhost", "127.0.0.1", "testserver"):
+        return Response("Use localhost or configure PULSE_PASSWORD", 403)
     if pwd:
-        def authorized(username,password):
-            value=b"Basic "+base64.b64encode((username+":"+password).encode())
-            return password and secrets.compare_digest(request.headers.get("authorization","").encode(),value)
-        if authorized("viewer",os.getenv("PULSE_VIEWER_PASSWORD","")):
-            if request.method not in ("GET","HEAD"):
+
+        def authorized(username, password):
+            value = b"Basic " + base64.b64encode((username + ":" + password).encode())
+            return password and secrets.compare_digest(
+                request.headers.get("authorization", "").encode(), value
+            )
+
+        if authorized("viewer", os.getenv("PULSE_VIEWER_PASSWORD", "")):
+            if request.method not in ("GET", "HEAD"):
                 return Response(status_code=403)
-        elif not authorized("admin",pwd):
-            return Response(status_code=401,headers={"WWW-Authenticate":'Basic realm="PulsePress"'})
-    if request.method not in ("GET","HEAD") and ((origin and urlsplit(origin).netloc!=host) or request.headers.get("X-Pulse")!="1"):
+        elif not authorized("admin", pwd):
+            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="PulsePress"'})
+    if request.method not in ("GET", "HEAD") and (
+        (origin and urlsplit(origin).netloc != host) or request.headers.get("X-Pulse") != "1"
+    ):
         return Response(status_code=403)
-    response=await call_next(request)
-    response.headers.update({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Cache-Control":"no-store","Referrer-Policy":"no-referrer",
-        "Content-Security-Policy":"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"})
+    response = await call_next(request)
+    response.headers.update(
+        {
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        }
+    )
     return response
 
 
 @app.exception_handler(ValueError)
-async def invalid(request,err):
-    return JSONResponse({"detail":str(err)[:180]},400)
+async def invalid(request, err):
+    return JSONResponse({"detail": str(err)[:180]}, 400)
 
 
 @app.get("/")
 def home():
-    return FileResponse(d.ROOT/"static/index.html")
+    return FileResponse(d.ROOT / "static/index.html")
 
 
-def require(c,table,key):
-    row=d.one(c,table,id=key)
+def require(c, table, key):
+    row = d.one(c, table, id=key)
     if not row:
-        raise HTTPException(404,"记录不存在")
+        raise HTTPException(404, "记录不存在")
     return row
 
 
 @app.get("/api/state")
 def state():
     with d.engine.connect() as c:
-        cfg=d.config(c)
-        clock=datetime.now(d.TZ)
-        next_run=next((f"{t:%m-%d %H:%M} · {k}" for t,k in jobs.schedule(cfg,clock) if t>clock),"已暂停")
-        counts={t.name:c.scalar(d.sa.select(d.sa.func.count()).select_from(t).where(t.c.created.startswith(d.now()[:10]))) for t in [d.raw,d.events,d.articles,d.assets]}
-        data={t.name:d.rows(c,t,order=t.c.id.desc(),limit=n) for t,n in [
-            (d.sources,None),(d.industries,None),(d.keywords,None),(d.raw,600),(d.events,600),(d.topics,600),
-            (d.articles,300),(d.assets,2100),(d.runs,50),(d.notes,200),(d.published,300),
-            (d.distribution,200),(d.performance,300),(d.feedback,300),(d.usage,300),(d.history,10)]}
-        profiles=[dict(id=v["id"],name=v["name"],prefs=v["prefs"]) for v in d.rows(c,d.styles,order=d.styles.c.id.desc(),limit=30)]
-        return dict(**data,counts=counts,profiles=profiles,wechat=wechat.configured(),report=optimizer.report(c),config=cfg,now=d.now(),next=next_run,ranked=ed.ranked(c),models={role:bool(models.options(role)) for role in ["TEXT","REVIEW","IMAGE","EMBED"]})
+        cfg = d.config(c)
+        clock = datetime.now(d.TZ)
+        next_run = next(
+            (f"{t:%m-%d %H:%M} · {k}" for t, k in jobs.schedule(cfg, clock) if t > clock), "已暂停"
+        )
+        counts = {
+            t.name: c.scalar(
+                d.sa.select(d.sa.func.count()).select_from(t).where(t.c.created.startswith(d.now()[:10]))
+            )
+            for t in [d.raw, d.events, d.articles, d.assets]
+        }
+        data = {
+            t.name: d.rows(c, t, order=t.c.id.desc(), limit=n)
+            for t, n in [
+                (d.sources, None),
+                (d.industries, None),
+                (d.keywords, None),
+                (d.raw, 600),
+                (d.events, 600),
+                (d.topics, 600),
+                (d.articles, 300),
+                (d.assets, 2100),
+                (d.runs, 50),
+                (d.notes, 200),
+                (d.published, 300),
+                (d.distribution, 200),
+                (d.performance, 300),
+                (d.feedback, 300),
+                (d.usage, 300),
+                (d.history, 10),
+            ]
+        }
+        profiles = [
+            dict(id=v["id"], name=v["name"], prefs=v["prefs"])
+            for v in d.rows(c, d.styles, order=d.styles.c.id.desc(), limit=30)
+        ]
+        return dict(
+            **data,
+            counts=counts,
+            profiles=profiles,
+            wechat=wechat.configured(),
+            report=optimizer.report(c),
+            config=cfg,
+            now=d.now(),
+            next=next_run,
+            ranked=ed.ranked(c),
+            models={role: bool(models.options(role)) for role in ["TEXT", "REVIEW", "IMAGE", "EMBED"]},
+        )
 
 
 @app.get("/api/topic/{tid}")
-def get_topic(tid:int):
+def get_topic(tid: int):
     with d.engine.connect() as c:
-        t=require(c,d.topics,tid)
-        return dict(topic=t,event=require(c,d.events,t["event"]),score=d.rows(c,d.scores,d.scores.c.topic==tid,d.scores.c.id.desc(),1)[0],
-                    refs=d.rows(c,d.raw,d.raw.c.event==t["event"]),note=d.one(c,d.notes,topic=tid),card=d.one(c,d.cards,topic=tid))
+        t = require(c, d.topics, tid)
+        return dict(
+            topic=t,
+            event=require(c, d.events, t["event"]),
+            score=d.rows(c, d.scores, d.scores.c.topic == tid, d.scores.c.id.desc(), 1)[0],
+            refs=d.rows(c, d.raw, d.raw.c.event == t["event"]),
+            note=d.one(c, d.notes, topic=tid),
+            card=d.one(c, d.cards, topic=tid),
+        )
 
 
 class Job(BaseModel):
-    kind:str
-    topic:int|None=None
-    platform:Literal["微信","小红书"]="微信"
+    kind: str
+    topic: int | None = None
+    platform: Literal["微信", "小红书"] = "微信"
 
 
 @app.post("/api/run")
-def run(data:Job):
-    params={}
+def run(data: Job):
+    params = {}
     if data.kind.startswith("指定"):
         with d.engine.connect() as c:
-            require(c,d.topics,data.topic)
-        params=dict(topic=data.topic,platform=data.platform)
-    return {"id":jobs.enqueue(data.kind,params)}
+            require(c, d.topics, data.topic)
+        params = dict(topic=data.topic, platform=data.platform)
+    return {"id": jobs.enqueue(data.kind, params)}
 
 
 @app.post("/api/cancel/{jid}")
-def cancel(jid:int):
+def cancel(jid: int):
     with d.engine.begin() as c:
-        job=require(c,d.runs,jid)
+        job = require(c, d.runs, jid)
         if job["status"] in jobs.active:
-            d.edit(c,d.runs,jid,cancel=True)
-        return {"message":"将在步骤结束时停止"}
+            d.edit(c, d.runs, jid, cancel=True)
+        return {"message": "将在步骤结束时停止"}
 
 
 class Draft(BaseModel):
-    rev:int
-    title:str=Field(min_length=1,max_length=160)
-    body:str=Field(min_length=1,max_length=50000)
-    tags:str=Field(max_length=300)
-    comment:str=Field(max_length=800)
+    rev: int
+    title: str = Field(min_length=1, max_length=160)
+    body: str = Field(min_length=1, max_length=50000)
+    tags: str = Field(max_length=300)
+    comment: str = Field(max_length=800)
 
 
 @app.get("/api/article/{aid}")
-def article(aid:int):
+def article(aid: int):
     with d.engine.connect() as c:
-        a=require(c,d.articles,aid)
-        return dict(article=a,assets=d.rows(c,d.assets,d.assets.c.article==aid,d.assets.c.position),
-                    versions=d.rows(c,d.versions,d.versions.c.article==aid,d.versions.c.rev.desc(),50),html=exports.html(c,a),
-                    note=d.one(c,d.notes,topic=a["topic"]))
+        a = require(c, d.articles, aid)
+        return dict(
+            article=a,
+            assets=d.rows(c, d.assets, d.assets.c.article == aid, d.assets.c.position),
+            versions=d.rows(c, d.versions, d.versions.c.article == aid, d.versions.c.rev.desc(), 50),
+            html=exports.html(c, a),
+            note=d.one(c, d.notes, topic=a["topic"]),
+        )
 
 
 @app.post("/api/article/{aid}")
-def update(aid:int,p:Draft):
+def update(aid: int, p: Draft):
     with d.engine.begin() as c:
-        require(c,d.articles,aid)
-        if c.execute(d.articles.update().where(d.articles.c.id==aid,d.articles.c.rev==p.rev).values(updated=d.now())).rowcount!=1:
-            raise HTTPException(409,"版本冲突，请重新打开草稿")
-        rev=ed.save(c,aid,**p.model_dump(exclude={"rev"}))
-        return {"rev":rev}
+        require(c, d.articles, aid)
+        if (
+            c.execute(
+                d.articles.update()
+                .where(d.articles.c.id == aid, d.articles.c.rev == p.rev)
+                .values(updated=d.now())
+            ).rowcount
+            != 1
+        ):
+            raise HTTPException(409, "版本冲突，请重新打开草稿")
+        rev = ed.save(c, aid, **p.model_dump(exclude={"rev"}))
+        return {"rev": rev}
 
 
 @app.get("/api/export/{aid}/{fmt}")
-def export(aid:int,fmt:Literal["zip","html"]):
+def export(aid: int, fmt: Literal["zip", "html"]):
     with d.engine.connect() as c:
-        a=require(c,d.articles,aid)
-        headers={"Content-Disposition":f'attachment; filename="PulsePress-{aid}.{fmt}"'}
-        if fmt=="zip":
-            return Response(exports.pack(c,a),media_type="application/zip",headers=headers)
-        return HTMLResponse('<meta charset="utf-8">'+exports.html(c,a,True),headers=headers)
+        a = require(c, d.articles, aid)
+        headers = {"Content-Disposition": f'attachment; filename="PulsePress-{aid}.{fmt}"'}
+        if fmt == "zip":
+            return Response(exports.pack(c, a), media_type="application/zip", headers=headers)
+        return HTMLResponse('<meta charset="utf-8">' + exports.html(c, a, True), headers=headers)
 
 
 @app.get("/api/image/{vid}.{fmt}")
-def image(vid:int,fmt:Literal["png","svg"]):
+def image(vid: int, fmt: Literal["png", "svg"]):
     with d.engine.connect() as c:
-        v=require(c,d.assets,vid)
-        a=require(c,d.articles,v["article"])
-        return Response(visuals.render(v,a["platform"],d.config(c)["watermark"],fmt),media_type="image/png" if fmt=="png" else "image/svg+xml")
+        v = require(c, d.assets, vid)
+        a = require(c, d.articles, v["article"])
+        return Response(
+            visuals.render(v, a["platform"], d.config(c)["watermark"], fmt),
+            media_type="image/png" if fmt == "png" else "image/svg+xml",
+        )
 
 
 class Visual(BaseModel):
-    heading:str=Field(min_length=1,max_length=100)
-    content:str=Field(min_length=1,max_length=350)
-    accent:str=Field(pattern="^#[0-9a-fA-F]{6}$")
-    template:Literal["知识","流程","封面"]
+    heading: str = Field(min_length=1, max_length=100)
+    content: str = Field(min_length=1, max_length=350)
+    accent: str = Field(pattern="^#[0-9a-fA-F]{6}$")
+    template: Literal["知识", "流程", "封面", "架构", "时间线", "对比"]
 
 
 @app.post("/api/image/{vid}")
-def update_image(vid:int,data:Visual):
+def update_image(vid: int, data: Visual):
     with d.engine.begin() as c:
-        v=require(c,d.assets,vid)
-        a=require(c,d.articles,v["article"])
-        if data.template=="流程" and (len(data.content.split("|"))!=3 or not all(s.strip() for s in data.content.split("|"))):
-            raise ValueError("请用 | 分隔三个步骤")
-        if (v["kind"]=="封面")!=(data.template=="封面"):
+        v = require(c, d.assets, vid)
+        a = require(c, d.articles, v["article"])
+        parts = {"流程": 3, "时间线": 3, "架构": 3, "对比": 2}.get(data.template)
+        if parts and (
+            len(data.content.split("|")) != parts or not all(s.strip() for s in data.content.split("|"))
+        ):
+            raise ValueError(f"请用 | 分隔 {parts} 项内容")
+        if (v["kind"] == "封面") != (data.template == "封面"):
             raise ValueError("请保留封面类型")
-        visuals.render(v|data.model_dump(),a["platform"],d.config(c)["watermark"])
-        d.edit(c,d.assets,vid,**data.model_dump(),updated=d.now())
-        ed.save(c,a["id"])
-        return {"message":"配图已更新"}
+        visuals.render(v | data.model_dump(), a["platform"], d.config(c)["watermark"])
+        d.edit(c, d.assets, vid, **data.model_dump(), updated=d.now())
+        ed.save(c, a["id"])
+        return {"message": "配图已更新"}
 
 
 @app.post("/api/order/{aid}")
-def reorder(aid:int,ids:list[int]):
+def reorder(aid: int, ids: list[int]):
     with d.engine.begin() as c:
-        a=require(c,d.articles,aid)
-        vs=d.rows(c,d.assets,d.assets.c.article==aid)
-        if a["platform"]!="小红书" or sorted(ids)!=sorted(v["id"] for v in vs):
+        a = require(c, d.articles, aid)
+        vs = d.rows(c, d.assets, d.assets.c.article == aid)
+        if a["platform"] != "小红书" or sorted(ids) != sorted(v["id"] for v in vs):
             raise ValueError("卡片不匹配")
-        for i,vid in enumerate(ids):
-            d.edit(c,d.assets,vid,position=i)
-        ed.save(c,aid)
-        return {"message":"顺序已保存"}
+        for i, vid in enumerate(ids):
+            d.edit(c, d.assets, vid, position=i)
+        ed.save(c, aid)
+        return {"message": "顺序已保存"}
 
 
 class Decision(BaseModel):
-    action:Literal["审核","核验","通过","退回","准备","已发布"]
-    rev:int
-    text:str=Field(default="",max_length=500)
+    action: Literal["审核", "核验", "通过", "退回", "准备", "已发布"]
+    rev: int
+    text: str = Field(default="", max_length=500)
 
 
 @app.post("/api/decision/{aid}")
-def decide(aid:int,data:Decision):
-    action=data.action
-    if action=="审核":
-        return {"message":ed.review(aid)}
+def decide(aid: int, data: Decision):
+    action = data.action
+    if action == "审核":
+        return {"message": ed.review(aid)}
     with d.engine.begin() as c:
-        a=require(c,d.articles,aid)
-        if a["state"]=="已发布" or a["rev"]!=data.rev:
+        a = require(c, d.articles, aid)
+        if a["state"] == "已发布" or a["rev"] != data.rev:
             raise ValueError("已发布或版本发生变化")
-        state=a["state"]
-        if c.execute(d.articles.update().where(d.articles.c.id==aid,d.articles.c.rev==data.rev,d.articles.c.state==state).values(updated=d.now())).rowcount!=1:
-            raise HTTPException(409,"状态已改变，请刷新")
-        if action=="核验":
-            d.edit(c,d.articles,aid,fact_check="已核验",updated=d.now())
-        elif action=="退回":
-            if state=="待手动发布":
+        state = a["state"]
+        if (
+            c.execute(
+                d.articles.update()
+                .where(d.articles.c.id == aid, d.articles.c.rev == data.rev, d.articles.c.state == state)
+                .values(updated=d.now())
+            ).rowcount
+            != 1
+        ):
+            raise HTTPException(409, "状态已改变，请刷新")
+        if action == "核验":
+            d.edit(c, d.articles, aid, fact_check="已核验", updated=d.now())
+        elif action == "退回":
+            if state == "待手动发布":
                 raise ValueError("请通过保存新版本重新审核")
             if not data.text.strip():
                 raise ValueError("请填写原因")
-            d.add(c,d.feedback,article=aid,reason=data.text)
-            state="待审核"
-        elif action=="通过":
-            if state!="待审核":
+            d.add(c, d.feedback, article=aid, reason=data.text)
+            state = "待审核"
+        elif action == "通过":
+            if state != "待审核":
                 raise ValueError("当前状态不允许再次确认")
-            if a["fact_check"]!="已核验" or not a["review"]:
+            if a["fact_check"] != "已核验" or not a["review"]:
                 raise ValueError("请先执行审核并人工核验来源")
-            state="已确认"
-        elif action=="准备":
-            if state!="已确认":
+            state = "已确认"
+        elif action == "准备":
+            if state != "已确认":
                 raise ValueError("先确认稿件，或检查是否已经准备")
-            d.add(c,d.distribution,article=aid,rev=a["rev"],channel="手动",status="待手动发布",updated=d.now())
-            state="待手动发布"
-        elif action=="已发布":
-            if state!="待手动发布":
+            d.add(
+                c,
+                d.distribution,
+                article=aid,
+                rev=a["rev"],
+                channel="手动",
+                status="待手动发布",
+                updated=d.now(),
+            )
+            state = "待手动发布"
+        elif action == "已发布":
+            if state != "待手动发布":
                 raise ValueError("请先准备分发")
-            url=collector.public_url(data.text)
-            hosts=["mp.weixin.qq.com"] if a["platform"]=="微信" else ["www.xiaohongshu.com","xiaohongshu.com","xhslink.com"]
-            if urlsplit(url).hostname not in hosts or not urlsplit(url).path or d.one(c,d.published,url=url):
+            url = collector.public_url(data.text)
+            hosts = (
+                ["mp.weixin.qq.com"]
+                if a["platform"] == "微信"
+                else ["www.xiaohongshu.com", "xiaohongshu.com", "xhslink.com"]
+            )
+            if (
+                urlsplit(url).hostname not in hosts
+                or not urlsplit(url).path
+                or d.one(c, d.published, url=url)
+            ):
                 raise ValueError("请输入未记录过的对应平台作品链接")
-            d.add(c,d.published,article=aid,rev=a["rev"],url=url)
-            d.put(c,d.distribution,dict(article=aid,rev=a["rev"],channel="手动"),status="手动回填",updated=d.now())
-            state="已发布"
-        d.edit(c,d.articles,aid,state=state,updated=d.now())
-        d.put(c,d.drafts,dict(article=aid),rev=a["rev"],status=state,updated=d.now())
-    if action=="核验":
+            d.add(c, d.published, article=aid, rev=a["rev"], url=url)
+            d.put(
+                c,
+                d.distribution,
+                dict(article=aid, rev=a["rev"], channel="手动"),
+                status="手动回填",
+                updated=d.now(),
+            )
+            state = "已发布"
+        d.edit(c, d.articles, aid, state=state, updated=d.now())
+        d.put(c, d.drafts, dict(article=aid), rev=a["rev"], status=state, updated=d.now())
+    if action == "核验":
         ed.review(aid)
-    return {"message":"已更新 · "+state}
+    return {"message": "已更新 · " + state}
 
 
 class Config(BaseModel):
-    mode:Literal["半自动","手动","持续"]
-    paused:bool
-    interval:int=Field(ge=10,le=1440)
-    times:list[str]=Field(min_length=6,max_length=6)
-    limits:list[int]=Field(min_length=5,max_length=5)
-    weights:list[int]=Field(min_length=8,max_length=8)
-    minimum:int=Field(ge=0,le=100)
-    language:Literal["全部","中文","外文"]
-    region:Literal["全球","国内","海外"]
-    watermark:str=Field(max_length=30)
-    prompt:str=Field(max_length=2000)
-    tokens:int=Field(ge=0,le=1000000)
-    budget:float=Field(ge=0,le=10000)
+    mode: Literal["半自动", "手动", "持续"]
+    paused: bool
+    interval: int = Field(ge=10, le=1440)
+    times: list[str] = Field(min_length=6, max_length=6)
+    limits: list[int] = Field(min_length=5, max_length=5)
+    weights: list[int] = Field(min_length=8, max_length=8)
+    minimum: int = Field(ge=0, le=100)
+    language: Literal["全部", "中文", "外文"]
+    region: Literal["全球", "国内", "海外"]
+    watermark: str = Field(max_length=30)
+    prompt: str = Field(max_length=2000)
+    tokens: int = Field(ge=0, le=1000000)
+    budget: float = Field(ge=0, le=10000)
 
     @model_validator(mode="after")
     def check(self):
         from datetime import time
-        if any(time.fromisoformat(t).strftime("%H:%M")!=t for t in self.times):
+
+        if any(time.fromisoformat(t).strftime("%H:%M") != t for t in self.times):
             raise ValueError("时间格式 HH:MM")
-        if sum(self.weights)!=100 or min(self.weights)<0 or min(self.limits)<0 or max(self.limits)>100:
+        if (
+            sum(self.weights) != 100
+            or min(self.weights) < 0
+            or min(self.limits) < 0
+            or max(self.limits) > 100
+        ):
             raise ValueError("分值合计应为100，数量范围0至100")
         return self
 
 
 @app.post("/api/config")
-def configure(data:Config):
+def configure(data: Config):
     with d.engine.begin() as c:
-        d.add(c,d.history,value=d.config(c))
-        d.put(c,d.settings,dict(name="config"),value=data.model_dump())
-    return {"message":"配置已保存"}
+        d.add(c, d.history, value=d.config(c))
+        d.put(c, d.settings, dict(name="config"), value=data.model_dump())
+    return {"message": "配置已保存"}
 
 
 @app.post("/api/source/{sid}")
-def toggle(sid:int):
+def toggle(sid: int):
     with d.engine.begin() as c:
-        s=require(c,d.sources,sid)
-        d.edit(c,d.sources,sid,enabled=not s["enabled"])
-    return {"message":"订阅状态已更新"}
+        s = require(c, d.sources, sid)
+        d.edit(c, d.sources, sid, enabled=not s["enabled"])
+    return {"message": "订阅状态已更新"}
 
 
 class Entry(BaseModel):
-    kind:Literal["订阅源","行业","关键词","企业","模型","黑名单"]
-    word:str=Field(min_length=1,max_length=80)
-    value:str=Field(default="",max_length=500)
+    kind: Literal["订阅源", "行业", "关键词", "企业", "模型", "黑名单"]
+    word: str = Field(min_length=1, max_length=80)
+    value: str = Field(default="", max_length=500)
 
 
 @app.post("/api/entry")
-def entry(p:Entry):
+def entry(p: Entry):
     with d.engine.begin() as c:
-        if p.kind=="订阅源":
+        if p.kind == "订阅源":
             try:
-                url=collector.public_url(p.value,True)
+                url = collector.public_url(p.value, True)
             except OSError as e:
                 raise ValueError("无法解析订阅源地址") from e
-            if d.one(c,d.sources,url=url) or d.one(c,d.sources,name=p.word):
+            if d.one(c, d.sources, url=url) or d.one(c, d.sources, name=p.word):
                 raise ValueError("源名称或链接重复")
-            d.add(c,d.sources,name=p.word,url=url,kind="custom",enabled=True,trust=7,status="未检测",count=0)
-        elif p.kind=="行业":
-            if d.one(c,d.industries,name=p.word):
+            d.add(
+                c,
+                d.sources,
+                name=p.word,
+                url=url,
+                kind="custom",
+                enabled=True,
+                trust=7,
+                status="未检测",
+                count=0,
+            )
+        elif p.kind == "行业":
+            if d.one(c, d.industries, name=p.word):
                 raise ValueError("行业已存在")
-            d.add(c,d.industries,name=p.word,terms=(p.value or p.word).split())
+            d.add(c, d.industries, name=p.word, terms=(p.value or p.word).split())
         else:
-            row=d.one(c,d.keywords,kind=p.kind,word=p.word)
+            row = d.one(c, d.keywords, kind=p.kind, word=p.word)
             if row:
-                c.execute(d.keywords.delete().where(d.keywords.c.id==row["id"]))
+                c.execute(d.keywords.delete().where(d.keywords.c.id == row["id"]))
             else:
-                d.add(c,d.keywords,kind=p.kind,word=p.word)
-    return {"message":"监测设置已更新"}
+                d.add(c, d.keywords, kind=p.kind, word=p.word)
+    return {"message": "监测设置已更新"}
 
 
 @app.get("/api/search")
-def search(q:str=""):
-    if len(q)>200:
+def search(q: str = ""):
+    if len(q) > 200:
         raise ValueError("检索词过长")
-    q=re.sub(r"之前|有没有|讲过|[？?]|写过吗","",q).strip()
+    q = re.sub(r"之前|有没有|讲过|[？?]|写过吗", "", q).strip()
     with d.engine.connect() as c:
         if "没有发布" in q or "未发布" in q:
-            return d.rows(c,d.articles,d.articles.c.state!="已发布",d.articles.c.updated.desc(),100)
+            return d.rows(c, d.articles, d.articles.c.state != "已发布", d.articles.c.updated.desc(), 100)
     with d.engine.connect() as c:
-        t=d.articles
-        if len(q)>=3 and c.dialect.name=="sqlite":
-            ids=c.execute(d.sa.text("SELECT rowid FROM library WHERE library MATCH :q"),{"q":'"'+q.replace('"','""')+'"'}).scalars().all()
-            condition=t.c.id.in_(ids)
+        t = d.articles
+        if len(q) >= 3 and c.dialect.name == "sqlite":
+            ids = (
+                c.execute(
+                    d.sa.text("SELECT rowid FROM library WHERE library MATCH :q"),
+                    {"q": '"' + q.replace('"', '""') + '"'},
+                )
+                .scalars()
+                .all()
+            )
+            condition = t.c.id.in_(ids)
         else:
-            condition=t.c.title.icontains(q,autoescape=True)|t.c.body.icontains(q,autoescape=True)
-        return d.rows(c,t,condition,t.c.updated.desc(),100)
+            condition = t.c.title.icontains(q, autoescape=True) | t.c.body.icontains(q, autoescape=True)
+        return d.rows(c, t, condition, t.c.updated.desc(), 100)
 
 
 class Style(BaseModel):
-    name:str=Field(min_length=1,max_length=100)
-    content:str=Field(min_length=1,max_length=50000)
+    name: str = Field(min_length=1, max_length=100)
+    content: str = Field(min_length=1, max_length=50000)
 
 
 @app.post("/api/style")
-def style(p:Style):
-    sentences=[s for s in re.split("[。！？\n]+",p.content) if s.strip()]
-    prefs={"平均句长":round(sum(map(len,sentences))/max(len(sentences),1)),
-           "问句数":p.content.count("？"),"分段数":len(p.content.splitlines()),
-           "使用小标题":"## " in p.content}
+def style(p: Style):
+    sentences = [s for s in re.split("[。！？\n]+", p.content) if s.strip()]
+    prefs = {
+        "平均句长": round(sum(map(len, sentences)) / max(len(sentences), 1)),
+        "问句数": p.content.count("？"),
+        "分段数": len(p.content.splitlines()),
+        "使用小标题": "## " in p.content,
+    }
     with d.engine.begin() as c:
-        d.add(c,d.styles,name=p.name,content=p.content,prefs=prefs)
-    return {"message":"已保存参考内容，模型只使用统计偏好"}
+        d.add(c, d.styles, name=p.name, content=p.content, prefs=prefs)
+    return {"message": "已保存参考内容，模型只使用统计偏好"}
 
 
 @app.post("/api/style/image")
-async def reference(request:Request):
-    from PIL import Image
-    from io import BytesIO
+async def reference(request: Request):
     import uuid
-    data=bytearray()
+    from io import BytesIO
+
+    from PIL import Image
+
+    data = bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
-        if len(data)>6000000:
+        if len(data) > 6000000:
             raise ValueError("参考图片限制为 6 MB")
-    filename=uuid.uuid4().hex+".png"
+    filename = uuid.uuid4().hex + ".png"
     try:
-        with Image.open(BytesIO(data),formats=["PNG","JPEG"]) as im:
-            if max(im.size)>4096:
+        with Image.open(BytesIO(data), formats=["PNG", "JPEG"]) as im:
+            if max(im.size) > 4096:
                 raise ValueError()
-            rgb=im.convert("RGB")
-            rgb.thumbnail((1080,1440))
-            rgb.save(d.DATA/filename)
-            pixels=rgb.resize((48,48)).quantize(4).convert("RGB").getcolors()
-            palette=["#%02x%02x%02x"%col for count,col in sorted(pixels,reverse=True)]
+            rgb = im.convert("RGB")
+            rgb.thumbnail((1080, 1440))
+            rgb.save(d.DATA / filename)
+            pixels = rgb.resize((48, 48)).quantize(4).convert("RGB").getcolors()
+            palette = ["#%02x%02x%02x" % col for count, col in sorted(pixels, reverse=True)]
     except Exception as ex:
         raise ValueError("仅接受 4096 像素以内的 JPEG 或 PNG") from ex
     with d.engine.begin() as c:
-        d.add(c,d.styles,name="图片参考",content=filename,prefs={"配色":palette})
-    return {"message":"参考图已保存，已提取主色"}
+        d.add(c, d.styles, name="图片参考", content=filename, prefs={"配色": palette})
+    return {"message": "参考图已保存，已提取主色"}
 
 
 @app.post("/api/semantic")
-def semantic(p:dict[str,str]):
-    query=p.get("q","").strip()[:200]
+def semantic(p: dict[str, str]):
+    query = p.get("q", "").strip()[:200]
     if not query:
         raise ValueError("请输入检索内容")
-    matches=models.similar(query)
-    return {"matches":matches or search(query),"semantic":bool(matches)}
+    matches = models.similar(query)
+    return {"matches": matches or search(query), "semantic": bool(matches)}
 
 
 @app.post("/api/background/{vid}")
-def background(vid:int):
+def background(vid: int):
     models.background(vid)
-    return {"message":"已叠加插画"}
+    return {"message": "已叠加插画"}
 
 
 class Paragraph(BaseModel):
-    body:str=Field(min_length=1,max_length=2000)
+    body: str = Field(min_length=1, max_length=2000)
 
 
 @app.post("/api/rewrite")
-def rewrite(p:Paragraph):
+def rewrite(p: Paragraph):
     with d.engine.connect() as c:
-        preference=d.config(c)["prompt"]
-    result=models.call("TEXT",p.body,900,"仅重写所选段落，保留原意和事实，不增加数字。"+preference)
+        preference = d.config(c)["prompt"]
+    result = models.call("TEXT", p.body, 900, "仅重写所选段落，保留原意和事实，不增加数字。" + preference)
     if result:
-        return {"body":result,"message":"已生成修改建议，请核对"}
-    text=p.body.replace("进行使用","用").replace("进行操作","动手试").replace("在这个过程中","这时").replace("需要注意的是","请留意")
-    text=re.sub("([。！？])(?=.{15,})",r"\1\n\n",text,count=1)
-    return {"body":text,"message":"本地简化表达与分段" if text!=p.body else "未匹配本地改写规则，保留原文"}
+        return {"body": result, "message": "已生成修改建议，请核对"}
+    text = (
+        p.body.replace("进行使用", "用")
+        .replace("进行操作", "动手试")
+        .replace("在这个过程中", "这时")
+        .replace("需要注意的是", "请留意")
+    )
+    text = re.sub("([。！？])(?=.{15,})", r"\1\n\n", text, count=1)
+    return {
+        "body": text,
+        "message": "本地简化表达与分段" if text != p.body else "未匹配本地改写规则，保留原文",
+    }
 
 
 @app.post("/api/wechat/check")
@@ -439,30 +580,35 @@ def permissions():
 
 
 class Confirm(BaseModel):
-    rev:int
-    confirm:Literal["仅保存微信草稿"]
+    rev: int
+    confirm: Literal["仅保存微信草稿"]
 
 
 @app.post("/api/wechat/draft/{aid}")
-def wx_draft(aid:int,p:Confirm):
-    return wechat.submit(aid,p.rev)
+def wx_draft(aid: int, p: Confirm):
+    return wechat.submit(aid, p.rev)
 
 
 @app.post("/api/performance/{aid}")
-def metrics(aid:int,p:dict[str,int]):
-    if not p or set(p)-set("阅读 曝光 点赞 收藏 评论 分享 新增关注 人工评分".split()) or min(p.values())<0 or p.get("人工评分",0)>5:
+def metrics(aid: int, p: dict[str, int]):
+    if (
+        not p
+        or set(p) - set("阅读 曝光 点赞 收藏 评论 分享 新增关注 人工评分".split())
+        or min(p.values()) < 0
+        or p.get("人工评分", 0) > 5
+    ):
         raise ValueError("请输入真实非负数据，评分 0 至 5")
     with d.engine.begin() as c:
-        if not d.one(c,d.published,article=aid):
+        if not d.one(c, d.published, article=aid):
             raise ValueError("请先回填发布记录")
-        d.add(c,d.performance,article=aid,metrics=p)
+        d.add(c, d.performance, article=aid, metrics=p)
         if "人工评分" in p:
-            d.add(c,d.feedback,article=aid,rating=p["人工评分"])
-    return {"message":"已记录运营数据"}
+            d.add(c, d.feedback, article=aid, rating=p["人工评分"])
+    return {"message": "已记录运营数据"}
 
 
-if __name__=="__main__":
-    port=int(os.getenv("PULSE_PORT","8765"))
+if __name__ == "__main__":
+    port = int(os.getenv("PULSE_PORT", "8765"))
     if "--open" in sys.argv:
-        threading.Timer(2,lambda:webbrowser.open(f"http://127.0.0.1:{port}")).start()
-    uvicorn.run(app,host="0.0.0.0" if os.getenv("PULSE_PASSWORD") else "127.0.0.1",port=port)
+        threading.Timer(2, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
+    uvicorn.run(app, host="0.0.0.0" if os.getenv("PULSE_PASSWORD") else "127.0.0.1", port=port)
