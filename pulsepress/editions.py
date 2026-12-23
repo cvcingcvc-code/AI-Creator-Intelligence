@@ -14,14 +14,16 @@ from xml.etree import ElementTree
 
 from catalog import BULLETINS, RAW
 from channels import Entry, clean, date_of
-from correlate import digest
+from correlate import digest, release_key
 from webread import ReadError
 
 MAX_DOCUMENT = 420_000
+# Optional matched square brackets are editorial date markers. Do not read
+# Markdown links, partial months or arbitrary dates buried in content as notices.
 STAMP = re.compile(
-    r"^(?:[-*# ]+|<summary><strong>)\s*[*🔥· ]*"
-    r"(20\d\d[.-]\d{1,2}[.-]\d{1,2}|20\d\d年\d{1,2}月\d{1,2}日|[a-zA-Z]+ \d{1,2}, 20\d\d)"
-    r"(?:\*+|[\s:：·-])+(.*)"
+    r"^(?:[-*# ]+|<summary><strong>)\s*[*🔥· ]*(?P<bracket>\[)?"
+    r"(?P<stamp>20\d\d[.-]\d{1,2}[.-]\d{1,2}|20\d\d年\d{1,2}月\d{1,2}日|[a-zA-Z]+ \d{1,2}, 20\d\d)"
+    r"(?(bracket)\])(?!\()(?:\*+|[\s:：·-])+(?P<content>.*)"
 )
 TERM = re.compile(r"(?<![A-Za-z0-9])[a-zA-Z][a-zA-Z0-9]+(?:[._-][a-zA-Z0-9]+)*")
 VERSION = re.compile(r"\d+(?:\.\d+)*")
@@ -128,10 +130,10 @@ def updates(raw):
     for index, line in enumerate(raw.decode("utf-8-sig").splitlines(), 1):
         if not (match := STAMP.match(line[:3200])):
             continue
-        day = date_of(match[1])
+        day = date_of(match["stamp"])
         if not day or day > date.today().isoformat():
             continue
-        body = match[2]
+        body = match["content"]
         text = clean(MD_LINK.sub(r"\1", body)).strip("🔥· -:")
         if len(text) < 8 or (day, text) in seen:
             continue
@@ -191,6 +193,18 @@ def permalink(spec, revision, filename, line):
     return f"https://github.com/{spec.repository}/blob/{revision}/{filename}?plain=1#L{line}"
 
 
+def release_notice(spec, chinese, english):
+    """Use release identities only for a whole affirmative, matched version announcement."""
+    if spec.repository != "infiniflow/ragflow":
+        return None
+    version = r"v?(\d+\.\d+\.\d+(?:-rc\d+)?)"
+    zh = re.fullmatch(r"发布 RAGFlow " + version + r"。?", chinese.text)
+    en = re.fullmatch(r"RAGFlow " + version + r" released\.?", english.text)
+    if zh and en and zh[1] == en[1]:
+        return release_key("RAGFlow", zh[1])
+    return None
+
+
 def extract(spec, rev, content, english):
     zh = updates(content)
     pairs = paired(zh, updates(english))
@@ -209,6 +223,8 @@ def extract(spec, rev, content, english):
         if record in pairs:
             original, keys = pairs[record]
             warning = differences(record, original)
+            if not warning and (key := release_notice(spec, record, original)):
+                meta["series_id"] = key
             meta["parallel_warning" if warning else "parallel"] = dict(
                 warning=warning,
                 title=original.caption(120),

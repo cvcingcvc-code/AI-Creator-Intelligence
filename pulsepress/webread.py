@@ -15,6 +15,12 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
 
+from catalog import BULLETINS
+
+NOTICE_FILES = frozenset(
+    (s.repository, filename) for s in BULLETINS.values() for filename in (s.chinese, "README.md")
+)
+
 TLS = ssl.create_default_context()
 MAX_BYTES = 4_000_000
 AGENT = "PulsePress/0.2 (+public RSS and open-source metadata)"
@@ -76,9 +82,8 @@ def public_url(url, resolve=False):
     if (
         host == "github.com"
         and u.query == "plain=1"
-        and re.fullmatch(
-            r"/[\w.-]+/[\w.-]+/blob/[0-9a-f]{40}/(?:readme/)?README(?:_(?:zh|cn|CN))?\.md", u.path
-        )
+        and (notice := re.fullmatch(r"/([\w.-]+/[\w.-]+)/blob/[0-9a-f]{40}/(.+)", u.path))
+        and (notice[1], notice[2]) in NOTICE_FILES
         and re.fullmatch(r"L[1-9]\d{0,5}", u.fragment)
     ):
         fragment = u.fragment

@@ -169,7 +169,12 @@ def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, c
         for label, limit, (part, reason) in zip(LABELS, weights, dimensions, strict=True)
     ]
     exclusion = []
-    if lead.get("parallel_warning"):
+    # A release page may outrank its own bilingual notice. Keep a pointer to
+    # that notice. A warning on either source still requires human review.
+    edition = next((r for r in refs if r.get("parallel_warning")), None)
+    if not edition:
+        edition = next((r for r in refs if r.get("parallel")), None)
+    if edition and edition.get("parallel_warning"):
         exclusion.append("中英文更新存在差别，需人工对照")
     if not lead["eligible"]:
         exclusion.append("只有间接线索")
@@ -221,8 +226,9 @@ def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, c
         time_label="发布时间" if lead["published"] else lead["time_label"],
         origin=lead["url"],
         observation=lead.get("id"),
-        bilingual=bool(lead.get("parallel")),
-        edition_review=bool(lead.get("parallel_warning")),
+        edition_observation=edition and edition["id"],
+        bilingual=bool(edition and edition.get("parallel")),
+        edition_review=bool(edition and edition.get("parallel_warning")),
     )
     return analysis, parts, tags
 

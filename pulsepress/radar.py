@@ -118,8 +118,13 @@ def matches(c, q="", industry="", category="", source=0, days=0, evidence="", or
     summaries = {}
     if results:
         urls = [r["analysis"].get("origin") for r in results]
+        editions = [
+            r["analysis"]["edition_observation"] for r in results if r["analysis"].get("edition_observation")
+        ]
         for row in c.execute(
-            sa.select(o.id, o.url, o.summary, o.details, o.source).where(o.url.in_(urls)).order_by(o.id)
+            sa.select(o.id, o.url, o.summary, o.details, o.source, o.title)
+            .where(sa.or_(o.url.in_(urls), o.id.in_(editions)))
+            .order_by(o.id)
         ).mappings():
             summaries[row["id"]] = row
             summaries.setdefault(row["url"], row)
@@ -127,12 +132,17 @@ def matches(c, q="", industry="", category="", source=0, days=0, evidence="", or
         info = item.pop("analysis")
         original = summaries.get(info.get("observation") or info.get("origin"), {})
         detail = original.get("details") or {}
+        notice = summaries.get(info.get("edition_observation"), original)
+        pair = notice.get("details") or {}
         item.update(
             summary=original.get("summary", ""),
             listed=detail.get("listed_source"),
             title_zh=detail.get("title_zh"),
-            parallel=detail.get("parallel"),
-            parallel_warning=detail.get("parallel_warning"),
+            parallel=pair.get("parallel"),
+            parallel_warning=pair.get("parallel_warning"),
+            notice=dict(title=notice["title"], url=notice["url"])
+            if notice and notice is not original
+            else None,
             **{
                 k: info.get(k)
                 for k in (

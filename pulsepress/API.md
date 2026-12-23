@@ -88,3 +88,5 @@ GET `/api/topic/{tid}` 的可空 `change` 仅代表当前有效研究和当前�
 GET `/api/activity` 可传 `kind=github|hn`、`days=1|7|30`、`direction=增加|减少|持平|单次`、`q`、`industry` 和 `page`。默认按近 7 天的 GitHub 读数查询。一次返回 8 条，`stats` 是筛选方向前各类条目数，`delta` 为所选时间内末值减首值。单一采集时刻的差值为 null。GET `/api/topic/{tid}` 的 `activity` 返回该选题最近 30 天的各条记录。
 
 GET `/api/activity/{id}?days=7&until=…&page=1` 使用列表末次读数 ID 和条目中的 `until`（Unix 秒）锁定查询范围，时间跨度与列表一致。每页至多 24 次读数，含采集时间、可核对的分项、评论数与可选批次号。分项缺失时返回 null。查询本身不联网。
+
+GET `/api/radar` 的中英对照筛选也覆盖同一事件中非首条的公告。若版本页为主来源，`origin`、`summary` 保持该版本的值，`notice` 提供中文公告的 title 和 url，`parallel` 或 `parallel_warning` 关联同一修订的英文标题、链接与提示。资料中的 `project_field` 表示按登记项目补充的行业，不属于原文技术关键词。

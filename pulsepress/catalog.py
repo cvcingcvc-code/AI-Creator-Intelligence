@@ -65,6 +65,41 @@ RELEASES = [
     ("AgentScope", "agentscope-ai/agentscope", "阿里巴巴", "开源"),
     ("LM Evaluation Harness", "EleutherAI/lm-evaluation-harness", "EleutherAI", "研究"),
 ]
+# Project owners, not mirrors. Prefer JSON only when this source publishes usable dates
+# and item counters. Atom supplies an explicit update time or no time at all.
+INDUSTRY_RELEASES = {
+    # name: (repository, publisher, category, region, get publication and reactions)
+    "MinerU": ("opendatalab/MinerU", "OpenDataLab", "产品", "国内", True),
+    "FunASR": ("modelscope/FunASR", "阿里巴巴", "开源", "国内", True),
+    "WeKnora": ("Tencent/WeKnora", "腾讯", "产品", "国内", True),
+    "RAGFlow": ("infiniflow/ragflow", "InfiniFlow", "产业", "国内", True),
+    "LightRAG": ("HKUDS/LightRAG", "HKUDS", "研究", "国内", False),
+    "DeerFlow": ("bytedance/deer-flow", "字节跳动", "开源", "国内", False),
+    "Spring AI Alibaba": ("alibaba/spring-ai-alibaba", "阿里巴巴", "产业", "国内", False),
+    "MaxKB": ("1Panel-dev/MaxKB", "FIT2CLOUD", "产品", "国内", False),
+    "LeRobot": ("huggingface/lerobot", "Hugging Face", "开源", "海外", True),
+    "Isaac Lab": ("isaac-sim/IsaacLab", "NVIDIA", "产业", "海外", True),
+    "MuJoCo": ("google-deepmind/mujoco", "Google", "研究", "海外", False),
+    "Supervision": ("roboflow/supervision", "Roboflow", "开源", "海外", True),
+    "Ultralytics": ("ultralytics/ultralytics", "Ultralytics", "产业", "海外", True),
+    "Transformers.js": ("huggingface/transformers.js", "Hugging Face", "开源", "海外", False),
+    "OpenHands": ("OpenHands/OpenHands", "OpenHands", "产品", "海外", False),
+}
+
+# Editorial scope of registered projects. Separate from technical terms extracted
+# from an item. Nothing here grants a match to a writing lesson or a public signal.
+PROJECT_FIELDS = {
+    **dict.fromkeys(("LeRobot", "Isaac Lab", "MuJoCo"), "机器人与具身智能"),
+    **dict.fromkeys(("MinerU", "GLM-OCR · 项目动态"), "AI 办公"),
+    **dict.fromkeys(
+        ("RAGFlow", "WeKnora", "LightRAG", "UltraRAG · 项目动态", "RAGFlow · 项目动态", "MaxKB"),
+        "AI 搜索与 GEO",
+    ),
+    **dict.fromkeys(("Qwen-Agent · 项目动态", "DeerFlow", "Spring AI Alibaba"), "AI Agent"),
+    "OpenHands": "AI 编程",
+    "AI-Trader · 项目动态": "AI 金融",
+}
+
 PACKAGES = [
     ("Mistral AI SDK", "mistralai", "Mistral AI"),
     ("Cohere SDK", "cohere", "Cohere"),
@@ -444,6 +479,12 @@ BULLETINS = {
     "DiffSynth · 项目动态": Bulletin("modelscope/DiffSynth-Studio", "README_zh.md", "阿里巴巴", "开源"),
     "ms-swift · 项目动态": Bulletin("modelscope/ms-swift", "README_CN.md", "阿里巴巴", "开源"),
     "PaddleOCR · 项目动态": Bulletin("PaddlePaddle/PaddleOCR", "readme/README_cn.md", "百度", "产业"),
+    "LightX2V · 项目动态": Bulletin("ModelTC/LightX2V", "README_zh.md", "ModelTC", "产业"),
+    "Qwen-Agent · 项目动态": Bulletin("QwenLM/Qwen-Agent", "README_CN.md", "阿里巴巴", "产品"),
+    "GLM-OCR · 项目动态": Bulletin("zai-org/GLM-OCR", "README_zh.md", "智谱", "产品"),
+    "UltraRAG · 项目动态": Bulletin("OpenBMB/UltraRAG", "docs/README_zh.md", "OpenBMB", "研究"),
+    "AI-Trader · 项目动态": Bulletin("HKUDS/AI-Trader", "README_ZH.md", "HKUDS", "研究"),
+    "RAGFlow · 项目动态": Bulletin("infiniflow/ragflow", "README_zh.md", "InfiniFlow", "产业"),
 }
 
 
@@ -468,9 +509,17 @@ def build():
             )
         )
     catalog.extend(PROVIDER_FEEDS)
-    for name, repo, owner, category in RELEASES:
-        # JSON carries the publication time and version reactions. Atom often only supplies updated.
-        enriched = name in {"MLX", "Qdrant", "Milvus", "ComfyUI", "SGLang", "Open WebUI"}
+    entries = {
+        name: (
+            repo,
+            owner,
+            category,
+            "国内" if owner in ("百度", "阿里巴巴") else "海外",
+            name in {"MLX", "Qdrant", "Milvus", "ComfyUI", "SGLang", "Open WebUI"},
+        )
+        for name, repo, owner, category in RELEASES
+    }
+    for name, (repo, owner, category, region, enriched) in (entries | INDUSTRY_RELEASES).items():
         atom = f"https://github.com/{repo}/releases.atom"
         catalog.append(
             Source(
@@ -483,7 +532,7 @@ def build():
                 14,
                 project=repo,
                 alternatives=(atom,) if enriched else (),
-                region="国内" if owner in ("百度", "阿里巴巴") else "海外",
+                region=region,
             )
         )
     for name, pkg, owner in PACKAGES:

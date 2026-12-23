@@ -71,6 +71,7 @@ def references(c, event_id=None):
                 metric=m.get("metric"),
                 match=m.get("match"),
                 reason=m.get("reason"),
+                project_field=m.get("project_field"),
                 version=m.get("version"),
                 prerelease=m.get("prerelease", False),
                 time_hint=m.get("time_hint"),
@@ -412,10 +413,10 @@ def study(refs, analysis, read, peers=()):
     if candidates:
         other += f"。{len(candidates)} 条其他媒体题名匹配，报道内容仍需复核"
     pending = "确认原始链接、发布时间、实施条件和适用范围"
-    if lead["version"]:
+    if warning := next((r["parallel_warning"] for r in refs if r.get("parallel_warning")), None):
+        pending = warning["warning"] + "。两版均出自同一项目。"
+    elif lead["version"]:
         pending = "确认是否为稳定版、对应仓库及变更范围。用例验证需另行记录"
-    elif lead.get("parallel_warning"):
-        pending = lead["parallel_warning"]["warning"] + "。两版均出自同一项目。"
     elif lead["category"] == "论文":
         pending = "核对作者、论文版本、实验设置、数据集和同行评审状态"
     findings = {

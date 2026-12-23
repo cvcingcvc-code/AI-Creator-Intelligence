@@ -174,6 +174,36 @@ def radar_checks(page, click, state):
         page.set_viewport_size({"width": 1440, "height": 960})
         click("close")
     click("radarReset")
+    for source, field in [
+        ("LeRobot", "机器人与具身智能"),
+        ("AI-Trader · 项目动态", "AI 金融"),
+        ("RAGFlow · 项目动态", "AI 搜索与 GEO"),
+    ]:
+        registered = next(s for s in state["sources"] if s["name"] == source)
+        if not registered["count"]:
+            print("本轮无材料", source)
+            continue
+        params = {"source": registered["id"], "industry": field}
+        snapshot = read("radar?" + urlencode(params))
+        assert snapshot["total"] > 0, (source, field)
+        page.locator("#industry").select_option(field)
+        page.locator("#origin").select_option(str(registered["id"]))
+        entry = next((i for i in snapshot["items"] if i["notice"]), snapshot["items"][0])
+        title = page.locator(f'#results button.title[data-do="topic:{entry["topic"]}"]')
+        expect(title).to_contain_text(entry["title"])
+        if entry["notice"]:
+            pair = title.locator("xpath=ancestor::article").locator(".languagePair")
+            expect(pair.locator("a")).to_have_count(2)
+            expect(pair.locator("a").first).to_have_attribute("href", entry["notice"]["url"])
+            expect(pair.locator("a").last).to_have_attribute("href", entry["parallel"]["url"])
+            assert len(entry["coverage"]["owners"]) == 1
+            pair.scroll_into_view_if_needed()
+            page.screenshot(path=ART / "notice-and-release.png")
+        title.click()
+        expect(page.locator("dialog")).to_contain_text("项目所属领域 · " + field)
+        click("close")
+        print("project scope", source, field, snapshot["total"], "paired with release", bool(entry["notice"]))
+        click("radarReset")
     page.locator("#query").fill("Claude Code")
     click("search")
     expect(page.locator("#results")).to_contain_text("Claude Code")

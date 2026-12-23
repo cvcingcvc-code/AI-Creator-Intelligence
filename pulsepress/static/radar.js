@@ -80,7 +80,7 @@ function languagePair(r, summary = false) {
   if (!pair) return "";
   const label = pair.warning ? tag("双语待核", "orange") : tag("中英对照", "blue");
   return (
-    `<div class="languagePair"><div class="sub">${label}${link(pair.title, pair.url)}</div>` +
+    `<div class="languagePair"><div class="sub">${label}${r.notice ? link(r.notice.title, r.notice.url) : ""}${link(pair.title, pair.url)}</div>` +
     (pair.warning ? sub(pair.warning) : "") +
     (!summary ? sub(pair.criteria + " · " + pair.anchors.join("、") + "。属于同源材料，未逐句核译。") : "") +
     "</div>"
@@ -310,6 +310,9 @@ function citationList(refs, note) {
           languagePair(r) +
           sub(r.excerpt) +
           sub(time + " · 采集 " + longDate(r.created)) +
+          (r.project_field
+            ? sub("项目所属领域 · " + r.project_field + "。按登记项目补充分类，选题仍需核对具体材料。")
+            : "") +
           sub("归并依据 · " + r.reason) +
           `<div class="sub">${via}${cited}</div>` +
           sub(result?.status || r.status),

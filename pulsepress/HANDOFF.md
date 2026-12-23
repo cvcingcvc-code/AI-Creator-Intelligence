@@ -77,3 +77,7 @@ catalog 中 ARTICLE_HOSTS 存放经核查的文章域名，SIBLING_FEEDS 是同�
 ### 公开计数
 
 从 011 升级到 012 前先备份。旧库不会从最新值推算早期读数。`tests/test_activity.py` 使用合成数据，重点检查别名、异时撤回、同秒采样、缓存、窗口、讨论串及事务回滚。运行 `python tests/browser_activity.py` 在隔离库做三轮真实 GitHub 读取，检查浏览器筛选、分页与下钻。受限网络下 Hacker News 的真实计数未联调。
+
+### 新项目核对
+
+运行 `.venv/bin/python tests/industry_live.py` 两轮读取 15 个项目和 10 个双语公告渠道，并为每个订阅回查一条。新增公告时在 catalog.BULLETINS 登记仓库和路径，URL 规范化根据登记清单保留行号，其他页面锚点不得用来制造不同记录。新增版本关联时先写否定、计划、错版、同名其他机构的测试。用 `tests/test_editions.py` 核对雷达中主来源、中文链接和英文链接是否各自可追溯。

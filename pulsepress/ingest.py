@@ -9,7 +9,7 @@ import sqlalchemy as sa
 
 import activity
 import db as d
-from catalog import ORIGINAL_FEEDS, describe, lead_source
+from catalog import ORIGINAL_FEEDS, PROJECT_FIELDS, describe, lead_source
 from channels import Entry
 from correlate import Index, Match, digest, make_features, norm
 from webread import article_url
@@ -163,6 +163,10 @@ class Store:
             url = article_url(entry.url)
         except (ValueError, TypeError):
             return None
+        # Dropping the line anchor would silently collapse independent notices into
+        # one URL. Fail this feed visibly if the pinned path is no longer recognized.
+        if spec.kind == "bulletin" and (url != entry.url or "#L" not in url):
+            raise ValueError("公告行号与登记路径不符")
         published = timestamp(entry.published)
         meta = meta_for(spec, title, entry.meta)
         if (
@@ -170,6 +174,9 @@ class Store:
             and lead_source(meta) in ORIGINAL_FEEDS
         ):
             meta["related_to"] = lead_source(meta)
+        field = PROJECT_FIELDS.get(spec.name) if spec.kind in {"bulletin", "atom", "github"} else None
+        if field and any(i["name"] == field for i in self.industries):
+            meta["project_field"] = field
         hint = timestamp(meta.get("time_hint"))
         if hint:
             meta["time_hint"] = hint
@@ -235,6 +242,9 @@ class Store:
                 tags, terms = classify(
                     text + (" github" if spec.kind in ("github", "atom") else ""), self.industries
                 )
+                if meta.get("project_field"):
+                    # Remove only the generic no-match fallback.
+                    tags = list(dict.fromkeys([field, *(tags if terms else [])]))
                 if not event:
                     event = d.add(
                         self.c,
