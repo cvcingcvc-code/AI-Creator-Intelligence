@@ -126,6 +126,53 @@ def exercise(browser):
         expect(page.locator("#prefTitle")).to_have_value("保持推荐")
         click("close")
         expect(page.locator("#tokens")).to_have_value("4733")
+        # Delay real replies. An earlier config refresh used to reset new references
+        # to "通用 / 文章", destroying typed text and the current file selection.
+        pending = []
+
+        def hold(route):
+            pending.append(route)
+
+        def deliver():
+            assert len(pending) == 1
+            route = pending.pop()
+            response = route.fetch()
+            assert response.ok
+            route.fulfill(response=response)
+
+        page.route("**/api/state?compact=true", hold, times=1)
+        previous = page.locator("#tokens").element_handle()
+        with page.expect_request("**/api/state?compact=true"):
+            click("config")
+        page.select_option("#sampleKind", "标题")
+        page.select_option("#samplePlatform", "微信")
+        page.fill("#styleName", "延时导入")
+        page.set_input_files(
+            "#ref", {"name": "集合.md", "mimeType": "text/markdown", "buffer": data.encode()}
+        )
+        page.fill("#styleText", "未提交的正文")
+        deliver()
+        page.wait_for_function("node=>!node.isConnected", arg=previous)
+        expect(page.locator("#styleText")).to_be_focused()
+        expect(page.locator("#styleText")).to_have_value("未提交的正文")
+        expect(page.locator("#styleName")).to_have_value("延时导入")
+        assert page.locator("#ref").evaluate("node=>node.files[0]?.name") == "集合.md"
+        page.route("**/api/style", hold, times=1)
+        with page.expect_request("**/api/style"):
+            click("style")
+        page.fill("#styleName", "下一个标题集")
+        page.fill("#styleText", "继续写正文")
+        deliver()
+        expect(page.locator("#styleSamples")).to_contain_text("延时导入")
+        expect(page.locator("#styleText")).to_have_value("继续写正文")
+        expect(page.locator("#styleName")).to_have_value("下一个标题集")
+        expect(page.locator("#ref")).to_have_value("")
+        saved = read("style")["items"][0]
+        assert (saved["kind"], saved["platform"]) == ("标题", "微信")
+        click("sample:3")
+        expect(page.locator("#originalText")).to_have_value(data)
+        click("close")
+        print("PASS · delayed state and file import preserve platform, kind, focus and pending edits")
         assert read("article/1") == initial
         assert not read()["model_usage"] and not read()["publish_records"] and not read()["distribution_jobs"]
         assert not errors, errors

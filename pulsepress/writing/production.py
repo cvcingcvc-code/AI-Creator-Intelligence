@@ -6,10 +6,10 @@ import db as d
 import models
 import providers
 from correlate import digest
-from writing import guard, locator, news, preferences, select
+from writing import changes, guard, locator, news, preferences, select
 from writing.quality import bounds, requirements
 
-VERSION = "0.3.3"
+VERSION = "0.3.4"
 MODES = ("自动", "开头润色", "全文改写", "本地专题")
 
 
@@ -86,6 +86,8 @@ def plan(c, tid, event, card, note, platform, fields):
         requested=chosen,
         outline=[s[3:] for s in fields["body"].splitlines() if s.startswith("## ")],
     )
+    if detail := changes.detail(full, signal):
+        context["change"] = {k: detail[k] for k in ("key", "quote", "checked")}
     return context, mode, style, prefs, ep
 
 

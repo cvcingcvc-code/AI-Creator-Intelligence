@@ -34,6 +34,10 @@ function callLine(info) {
   return sub(details.filter(Boolean).join(" · "));
 }
 
+function releaseQuote(change) {
+  if (!change) return "";
+  return `<div class="releaseQuote"><b>发布页对应原句</b><p dir="auto">${esc(change.quote)}</p>${sub("回读 " + longDate(change.checked) + " · 与采集摘要一致。仍需核对条件和影响。")}</div>`;
+}
 function generationCard(data) {
   const g = data.generation;
   if (!g) return `<div class="muted">历史稿件 · 写作方式和当时的资料未留快照，请结合研究记录核对。</div>`;
@@ -45,6 +49,7 @@ function generationCard(data) {
     <div class="origininfo">
       <div class="cols"><div><b>消息原句</b> ${tag(current ? "已保存正文含此句" : "原句已改动，需核对", current ? "blue" : "orange")}
         <p class="quote">${esc(ctx.fact)}</p>
+        ${releaseQuote(ctx.change)}
         ${sub(ctx.signal.basis)}${ctx.reference ? link("查看当时的出处", ctx.reference) : ""}
         ${ctx.excerpt ? "<details><summary>对照原始摘录</summary>" + sub(ctx.excerpt) + "</details>" : ""}
       </div>

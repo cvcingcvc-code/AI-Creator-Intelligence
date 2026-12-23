@@ -67,3 +67,9 @@ catalog 中 ARTICLE_HOSTS 存放经核查的文章域名，SIBLING_FEEDS 是同�
 跨项目对照先跑 `python -m unittest discover -s tests -p test_model_mentions.py`。再在空库用 `.venv/bin/python tests/model_mentions_live.py` 回读公开发布记录，`python tests/browser_mentions.py` 验证雷达、桌面和手机对读、首稿与导出。样本变动时按记录 ID 无序对和型号 key 去重，勿将反向匹配重复统计，也不要据此增加独立报道或热度。
 
 复测原有来源用 `.venv/bin/python verify_sources.py --initial --repeat 2 --markdown test-results/initial-report.md` 和 `python tests/browser_sources.py`。`--initial` 只有全体主地址合格才返回 0。不要用这份局部报告覆盖 SOURCE_REPORT.md。恢复标记需要最近两次检测，故正常首次连接只会显示主地址有数据。测试模拟的 13 源成功解析与实际联网状态分开记录。
+
+### 发布说明转述与设置页
+
+`writing/changes.py` 的每条规则绑定项目、科普角度、原文边界和两个中文版本。用 `tests/test_changes.py` 覆盖否定、版本、日期、证据变动和旧稿。联网入口见 WRITING.md。新增句式先找可访问的一手材料，只保留必要片段，补否定样例。不要把同源核对计入交叉验证。
+
+`python tests/browser_preferences.py` 延迟设置回包和上传响应，确认未提交的文字和文件留在当前页面且平台、标题类型能落库。改动页面重绘时保留当前导入控件及焦点，无需将参考内容写入浏览器存储。

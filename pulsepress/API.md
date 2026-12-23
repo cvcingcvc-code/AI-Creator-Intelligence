@@ -82,3 +82,5 @@ GET /api/schedule 是调度状态的只读接口，返回当前计划接下来�
 在 `GET /api/radar` 使用 `evidence=型号对读` 筛选。`model_peers` 提供候选事件号、来源记录号、主体、日期差与型号对照。研究后 `GET /api/topic/{tid}` 的 `note.evidence[0].comparisons` 与稿件详情的 `facts.source.comparisons` 分别返回最新研究和写稿当时的结果。每项包含 key、label、lead、other、matched、reason、checked。matched 仅指两边回读时都出现了该型号。未对读时可能没有此字段。没有通过该接口任意抓取链接的功能。
 
 `GET /api/source-access` 只读取最初 13 个内置订阅的最近两条检测。items 的 latest 和 previous 区分首选结果、备用状态码和合格数量。recovered 只统计本次 HTTP 200 且有合格主地址条目、上次主地址没有合格结果的已启用订阅。未检测的订阅不计入 no_data。proxy_hosts 是最近一轮明确收到代理 403 的内置域名去重列表，可能含备用。服务端不据此变更权限。复测沿用 `POST /api/run` 的「原有订阅复测」。
+
+GET `/api/topic/{tid}` 的可空 `change` 仅代表当前有效研究和当前角度能对上的发布原句。`key` 为规则名，`quote` 为必要原文，`checked` 为北京时间，`long`、`short` 是两种平台转述。GET `/api/article/{id}` 的 `generation.context.change` 在有可用原句时保存前三项。该稿消息句使用 `generation.context.fact`，查阅历史稿时不用当前研究覆盖。

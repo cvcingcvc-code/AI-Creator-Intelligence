@@ -26,12 +26,14 @@ def font(size, bold=False):
 NO_START = frozenset("，。！？、：；·…）》】〉」』〕”’％～,.!?;:)]}%°")
 NO_END = frozenset("（《【〈「『〔“‘([{")
 PHRASES = """
+发布了 发布 说明 更新说明 更新 新增 新版 默认 选项 使用 运行 许可 参数 调整 请求 上限 任务 部署 限制 改动 版本 解析 导入 量化 标明 这个 知识库
 为什么 提到 资料 里面 断行 记得 牢吗 练习 通勤 怎么样 怎么 如何 哪些 这么 那么 多少 几个 几件 什么 可以 需要 不是 后来 每次 自己 一个 两个 三个 没有 已经 还是 确认 为何
 上下文 模型 工具 智能体 专家 权限 文件 自动 语音 最后 识别 复核 答案 预算 推理 发现 结果 高峰 成本 输入 输出 哪个
 不会 不是 不能 怎么办 语义 判断 知识 游戏 信息 任务 读者 交给 记住 服务 学习 照片 给了 改了 同时
 """.split()
 WORD = re.compile(
-    "|".join(sorted(set(PHRASES), key=lambda s: (-len(s), s)))
+    r"(?:Claude Code|OpenAI Codex|Open WebUI|OpenAI Python|(?:Claude )?(?:Opus|Sonnet|Haiku) \d{1,2}\.\d{1,2}|\d{1,3}[MK] context)(?![a-zA-Z0-9_.])|"
+    + "|".join(sorted(set(PHRASES), key=lambda s: (-len(s), s)))
     + r"|[a-zA-Z0-9]+(?:[._/+:–-][a-zA-Z0-9]+)*(?:[+#]+)?|.",
     re.UNICODE,
 )

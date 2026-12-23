@@ -71,12 +71,13 @@ class Plates(unittest.TestCase):
             "一个汉字是几个Token？",
             "记录里为什么会有 v1.2.93？",
             "多份“上下文材料”到底怎么选？",
+            "Claude Code 发布了 v2.1.354。",
         ]:
             size, lines = typeset(title, (0, 0, 756, 234), 80, balance=True, bold=True)
             display = [line[-1] for line in lines]
             self.assertEqual(title.replace(" ", ""), "".join(display).replace(" ", ""))
             self.assertTrue(all(s[0] not in NO_START and s[-1] not in NO_END for s in display))
-            for token in ("v1.2.93", "为什么", "Token"):
+            for token in ("v1.2.93", "为什么", "Token", "Claude Code", "发布了", "v2.1.354"):
                 if token in title:
                     self.assertTrue(any(token in line for line in display))
             self.assertGreaterEqual(size, 45)

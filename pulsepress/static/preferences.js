@@ -26,13 +26,13 @@ function stylePanel() {
     `<div class="form styleHub">
       ${sub("按平台调整推荐标题、分段和配色，保存前先试排。偏好单独保存，只影响后续新稿。")}
       <div class="actions">${btn("公众号偏好", "preferences:微信", "", "doc")}${btn("小红书偏好", "preferences:小红书")}</div>
-      <h3>导入自己的作品</h3>
+      <div class="form" id="styleImport"><h3>导入自己的作品</h3>
       <div class="styleFields">${stylePick("文字类型", "sampleKind", ["文章", "标题", "笔记"], "文章")}${stylePick("适用平台", "samplePlatform", ["通用", "微信", "小红书"], "通用")}</div>
       ${field("参考名称", "styleName")}
       <label><span>原创内容</span><textarea id="styleText" maxlength="50000" placeholder="粘贴文章或笔记。导入一组标题时每行写一条。"></textarea></label>
       <label><span>也可以选择 TXT、Markdown、JPEG 或 PNG</span><input type="file" id="ref" accept=".txt,.md,image/jpeg,image/png"></label>
       ${sub("选择文件后优先使用文件。图片自动提取主色。原文和原图只存本机，启用的统计可供写作模型参考。")}
-      ${btn("导入原创参考", "style")}
+      ${btn("导入原创参考", "style")}</div>
       <div id="styleSamples">${S.profiles.slice(0, 5).map(sampleLine).join("") || sub("还没有导入参考。无需样本也能设置偏好。")}${S.profiles.length > 5 ? btn("查看全部参考", "stylePage:1", "link") : ""}</div>
     </div>`,
   );
@@ -47,9 +47,15 @@ async function refreshSamples(page = 1) {
     `<div class="actions">${page > 1 ? btn("上一页", "stylePage:" + (page - 1), "link") : ""}${tag(samples.page + " / " + samples.pages + "　共 " + samples.total + " 份")}${page < samples.pages ? btn("下一页", "stylePage:" + (page + 1), "link") : ""}</div>`;
 }
 async function importStyle() {
-  const file = $("#ref").files[0],
-    name = $("#styleName").value.trim(),
-    platform = $("#samplePlatform").value;
+  // Snapshot the whole form before awaiting a local file read or a server response.
+  const form = $("#styleImport"),
+    ref = $("#ref"),
+    kind = $("#sampleKind").value,
+    platform = $("#samplePlatform").value,
+    file = ref.files[0],
+    rawName = $("#styleName").value,
+    name = rawName.trim(),
+    text = $("#styleText").value;
   let data;
   if (file?.type.startsWith("image/")) {
     if (file.size > 6000000) return toast("参考图最大为 6 MB");
@@ -64,14 +70,15 @@ async function importStyle() {
   } else {
     if (file && (file.size > 220000 || !/\.(md|txt)$/i.test(file.name)))
       return toast("请选择 UTF-8 的 txt 或 md，最多五万字");
-    const content = file
-      ? new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())
-      : $("#styleText").value;
+    const content = file ? new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()) : text;
     if (!content.trim()) return toast("请填写原创内容或选择一个文件");
-    const kind = $("#sampleKind").value;
     data = await api("style", { name: name || "原创" + kind, content, kind, platform });
   }
-  for (const id of ["ref", "styleName", "styleText"]) $("#" + id).value = "";
+  if (!form.isConnected) return;
+  // Release only the submitted input. Keep a replacement file or text typed in flight.
+  if (file && ref.files[0] === file) ref.value = "";
+  if (!file && $("#styleText").value === text) $("#styleText").value = "";
+  if ($("#styleName").value === rawName) $("#styleName").value = "";
   await refreshSamples();
   toast(data.message);
 }

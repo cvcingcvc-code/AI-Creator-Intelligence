@@ -38,7 +38,7 @@ import style_api
 import verification
 import visuals
 import wechat
-from writing import exercise, preferences, production, revisions
+from writing import changes, exercise, preferences, production, revisions, select
 
 
 @asynccontextmanager
@@ -284,7 +284,12 @@ def get_topic(tid: int):
         card = d.one(c, d.cards, topic=tid)
         note = d.one(c, d.notes, topic=tid)
         fresh = angles.fresh(note, refs)
+        change = None
+        if fresh and card:
+            original = note["evidence"][0]
+            change = changes.detail(original, select(original, card["concept"]))
         return dict(
+            change=change,
             angles=angles.inspect(c, tid, refs, card),
             related=related,
             topic=t,

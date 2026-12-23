@@ -20,7 +20,7 @@ function factRows(data) {
       return `<article id="fact-${i}" class="factitem${it.pending ? " pending" : ""}">
        <div class="spread"><div>${tag(label, style)} <b>${esc(it.label)}</b>　<small class="muted">${esc(it.location)}</small></div>
        ${locate}${editable && it.key !== "overflow" ? btn(note ? "补充意见" : "记录意见", "factEdit:" + i, "link") : ""}</div>
-       <p class="quote">${esc(it.excerpt)}</p>${sub(it.why)}
+       <p class="quote">${esc(it.excerpt)}</p>${sub(it.why)}${it.key === "source" ? releaseQuote(data.generation?.context?.change) : ""}
        ${note ? `<div class="factnote">${esc(note.reason)} ${note.link ? link("我的佐证", note.link) : ""}</div>` : ""}
        ${it.objection ? `<div class="factnote">v${it.objection.rev} 的存疑意见仍待处理 · ${esc(it.objection.reason)}</div>` : ""}
        <div class="factslot"></div></article>`;

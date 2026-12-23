@@ -101,6 +101,9 @@ def author(b, model):
     page.fill("#styleText", "一枚模拟的蓝色扣子\n只保留数字\n留一行核对\n另存一份")
     click("style")
     expect(page.locator("#styleSamples")).to_contain_text("测试偏好")
+    sample = read("style")["items"][0]
+    assert sample["kind"] == "标题" and sample["platform"] == "微信", sample
+    print("verified platform", sample["platform"], sample["kind"], flush=True)
     click("preferences:微信")
     expect(page.locator("#prefResult img")).to_be_visible()
     page.select_option("#prefTheme", "晴空")
@@ -124,7 +127,7 @@ def author(b, model):
         origin = article["generation"]
         assert origin["context"]["fact"] in a["body"] and a["fact_check"] == "待核验"
         wx = a["platform"] == "微信"
-        assert origin["context"]["style_count"] == int(wx)
+        assert origin["context"]["style_count"] == int(wx), (a["platform"], origin["context"]["style_count"])
         assert origin["context"]["style"]["rev"] == int(wx)
         assert {v["theme"] for v in article["assets"]} == ({"晴空"} if wx else {"薄荷"})
         assert "一枚模拟的蓝色扣子" not in str(article) and "从一个具体的问题入手" not in str(article)

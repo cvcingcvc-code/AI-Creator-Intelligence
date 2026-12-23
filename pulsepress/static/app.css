@@ -1777,3 +1777,14 @@ input[type="file"] {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.releaseQuote {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--tint);
+  overflow-wrap: anywhere;
+}
+.releaseQuote p[dir] {
+  font-size: 14px;
+  margin: 7px 0;
+}

@@ -18,6 +18,7 @@ from catalog import CATALOG, REPOS, describe, destination, publisher_host
 from correlate import text_key
 from monitor import ORIGINAL
 from webread import Document, ReadError, article_url
+from writing import changes
 
 DIRECT = {"机构声明", "项目发布", "发行登记", "官方教程", "机构项目", "会议论文", "期刊论文", "预印本"}
 PRIMARY = {"机构声明", "项目发布", "官方教程", "机构项目", "会议论文", "期刊论文", "预印本"}
@@ -361,7 +362,7 @@ def study(refs, analysis, read, peers=()):
         status = "保留出处，超出本次原文请求上限"
         if i < 4:
             try:
-                if i == 0 and peers:
+                if i == 0 and (peers or changes.supports(ref)):
                     status, checked, primary_body = model_mentions.read_project(ref, read, check_page)
                 else:
                     status, checked = check_page(ref, read)
@@ -427,6 +428,11 @@ def study(refs, analysis, read, peers=()):
     }
     if separate:
         findings["版本对照"] = distributors.describe(separate)
+    if passages := changes.passages(lead, primary_body, d.now()):
+        evidence[0]["passages"] = passages
+        findings["发布原句"] = (
+            f"摘要中有 {len(passages)} 处具体改动与发布正文一致。写稿只引用与所选角度相关的句子，实际效果仍待验证。"
+        )
     if peers:
         records = model_mentions.compare(
             lead, primary_body, peers, read, check_page, d.datetime.now(d.TZ).date()

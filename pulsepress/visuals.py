@@ -19,7 +19,7 @@ from writing import production
 _RENDER_SLOTS = BoundedSemaphore(3)
 
 
-def plan(a, e, k, ref):
+def plan(a, e, k, ref, *, fact=None):
     lesson = writing.library().get(k["concept"])
     primary = icons.motif_for(lesson.key if lesson else "")
     diagram = ("原理图", k["concept"] + "如何运作？", e["analysis"]["steps"], "流程")
@@ -27,7 +27,7 @@ def plan(a, e, k, ref):
     if a["platform"] == "小红书":
         signal = writing.select(ref, k["concept"])
         current = signal.lesson.concept == k["concept"]
-        statement = writing.news(ref, signal) if current else e["title"]
+        statement = fact or (writing.news(ref, signal) if current else e["title"])
         question = signal.lesson.ask if current else "你最想复查哪一步？"
         items = [
             items[0],
@@ -58,7 +58,9 @@ def generate(aid):
         style = (origin or {}).get("context", {}).get("style", {})
         theme = style.get("theme", "薄荷")
         accent = style.get("accent") or THEMES[theme][3]
-        items, primary = plan(a, e, k, note["evidence"][0] if note else {})
+        items, primary = plan(
+            a, e, k, note["evidence"][0] if note else {}, fact=(origin or {}).get("context", {}).get("fact")
+        )
         for i, (kind, title, content, template) in enumerate(items):
             vid = d.add(
                 c,

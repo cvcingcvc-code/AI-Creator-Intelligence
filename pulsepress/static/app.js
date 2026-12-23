@@ -369,6 +369,10 @@ function view() {
   }
 }
 function render() {
+  // A pending settings response must not reset an in-progress style import,
+  // especially its platform. Keep the file input itself and no persistent copy.
+  const draft = page === 13 ? $("#styleImport") : null;
+  const focused = draft?.contains(document.activeElement) ? document.activeElement : null;
   const expanded = $$("details[data-job][open]").map((el) => el.dataset.job);
   const groups = { 0: "工作空间", 5: "内容创作", 8: "审核与运营", 12: "系统" };
   side.innerHTML = `<div class="brand"><img src="/static/mark.svg" alt=""><div><b>PulsePress</b><small>北辰智能内容引擎</small></div></div><nav>${pages.map((name, i) => (groups[i] ? `<small>${groups[i]}</small>` : "") + `<button data-do="go:${i}" class="${i === page ? "active" : ""}">${ic(names[i])}${name}${i === 8 && pending().length ? `<span>${pending().length}</span>` : ""}</button>`).join("")}</nav><div class="identity"><div class="avatar">北</div><div><b>小北的AI实验室</b><br><small>个人工作空间</small></div></div>`;
@@ -398,6 +402,10 @@ function render() {
   main.innerHTML =
     `<div class="head spread"><div><h1>${pages[page]}</h1>${sub(date[0] + " 年 " + Number(date[1]) + " 月 " + Number(date[2]) + " 日　星期" + week + "　·　北京时间")}</div><div class="actions">${acts[page]}</div></div>` +
     view();
+  if (draft) {
+    $("#styleImport")?.replaceWith(draft);
+    focused?.focus({ preventScroll: true });
+  }
   for (const el of $$("details[data-job]")) el.open = expanded.includes(el.dataset.job);
 }
 async function refresh() {
@@ -443,6 +451,7 @@ async function topic(id) {
     event: e,
     score,
     citations,
+    change,
     note,
     note_stale,
     card,
@@ -463,6 +472,7 @@ async function topic(id) {
       tag(t.score + " / 100"),
     ) +
       anglePanel(id, angles, citations[0]) +
+      (change ? panel("当前研究中的改动", sub(change.long) + releaseQuote(change)) : "") +
       comparisonPanel(note?.evidence[0]?.comparisons, e.analysis.model_peers, note_stale) +
       `<div class="cols topicDetails">${panel("评分依据", score.parts.map((p) => row(`<div class="spread"><b>${esc(p.label)}</b>${p.score} / ${p.max}</div><div class="bar"><i style="width:${(100 * p.score) / (p.max || 1)}%"></i></div>${sub(p.reason)}`)).join(""))}
  ${panel(

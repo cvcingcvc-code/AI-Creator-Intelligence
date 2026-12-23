@@ -3,6 +3,8 @@
 import re
 from datetime import date
 
+from . import changes
+
 
 def plain(value, max_chars=56):
     text = re.sub(r"[\x00-\x1f<>*\[\]#\x60{}]+", " ", value or "")
@@ -50,6 +52,8 @@ def topic_label(ref, short=False):
 
 def news(ref, signal, short=False):
     label = topic_label(ref, short)
+    if change := changes.detail(ref, signal):
+        return label + "。" + change["short" if short else "long"]
     if signal.anchor:
         # Exact feature descriptions are authored against a narrow phrase. Do not extrapolate
         # to product support, measured results or the author's own experience.
