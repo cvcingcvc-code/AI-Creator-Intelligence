@@ -53,3 +53,7 @@
 catalog 中 ARTICLE_HOSTS 存放经核查的文章域名，SIBLING_FEEDS 是同机构材料清单。维护时只收录该机构自己的项目。即使公司名一致也不要自动推断两个来源互相印证。tests/test_attribution.py 覆盖跨域链接、目录变化及同名自定义源。
 
 原项目双语更新使用 catalog.BULLETINS 的登记信息，在 editions.py 匹配同一修订。新项目要核对仓库、分支、文件名、日期写法和中英文一致性。运行 tests/publications.py 会实际重读每个栏目一项及至多三个双语待核条目。请勿把资料标注日期改成发布时间。
+
+### 实际时钟回归
+
+`python tests/browser_schedule.py` 在临时目录关闭订阅，从网页改备份和整理时间，等真实时钟，验证浏览器自动刷新、单个 ZIP 和重启不重复。约一到两分钟。离线 tests/test_scheduler.py 使用受控时钟测试错过的时段。恢复后在自动化任务里看原定时间和实际执行记录。切勿为测试更改系统时间或常驻库的设置。

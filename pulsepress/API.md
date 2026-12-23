@@ -74,3 +74,5 @@ POST /api/rewrite 接收 body、article、rev、mode 与可选 use_model、reque
 来源的 initial 标出原有订阅，companions 为同机构有数据的已登记来源 ID。GET /api/source/{sid}/leads 按链接去重显示最近 10 条目录线索。destination 只比较目标主机，checked 和 result 取自包含该条目的最近研究记录。
 
 GET /api/radar 可用 evidence=中英对照 或 evidence=双语待核。返回的 parallel 与 parallel_warning 含英文短标题、固定行链接、共同标记与待核说明。可检索两种语言。筛选依据为分析时选择的首条出处。
+
+GET /api/schedule 是调度状态的只读接口，返回当前计划接下来最多八次触发 upcoming、上次检查 checked、最近的补跑或合并 recovery、最新任务号 head 和 sqlite 标记。时间为带东八区偏移的 ISO 8601。POST /api/config 增加 catch_up 布尔开关与 backup_time（HH:MM，默认为 03:15）。旧版配置缺省开启当日补跑。切换到手动或暂停时，已排队的定时任务取消，运行中的定时任务到下一个检查点停止。手动任务不受影响。

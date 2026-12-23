@@ -196,13 +196,61 @@ function trend() {
   const values = days.map((day) => S.intelligence.days[day] || 0);
   return `<div class="spread">${days.map((day, i) => `<div class="grow"><small>${day.slice(5)}</small><h3>${values[i]}</h3><div class="bar"><i style="width:${(100 * values[i]) / Math.max(...values, 1)}%"></i></div></div>`).join("")}</div>`;
 }
+function schedulePanel() {
+  const { checked, upcoming, recovery, sqlite } = S.scheduling;
+  const runLog = recovery
+    ? panel(
+        "最近一次补跑或合并",
+        sub(
+          longDate(recovery.at) +
+            " 检查，合并了 " +
+            recovery.combined +
+            " 个重叠时段。先补采，再执行错过的后续步骤。",
+        ) +
+          recovery.jobs
+            .map((j) =>
+              row(
+                esc(j.kind) + sub("原定 " + longDate(j.planned)),
+                tag((j.joined ? "沿用任务 " : "任务 ") + "#" + j.id, "blue"),
+              ),
+            )
+            .join(""),
+      )
+    : "";
+  return (
+    panel(
+      "运行状态",
+      schedule() +
+        (sqlite
+          ? row("每日 " + esc(S.config.backup_time) + " · SQLite", btn("立即备份", "run:备份", "link"))
+          : "") +
+        sub(S.config.catch_up ? "当日补跑已开启" : "当日补跑已关闭"),
+      more(13, "配置"),
+    ) +
+    panel(
+      "接下来 · 北京时间",
+      '<div id="scheduleCheck">' +
+        sub(checked ? "最近检查 " + longDate(checked) : "等待调度器检查") +
+        "</div>" +
+        (upcoming
+          .slice(0, 5)
+          .map((j) => kv(stamp(j.at), j.kind))
+          .join("") || sub("自动化已暂停或处于手动模式")),
+    ) +
+    runLog +
+    panel(
+      "手动补跑",
+      daily.map((name, i) => row(S.config.times[i] + "　" + name, btn("补跑", "run:" + name, "link"))).join(""),
+    )
+  );
+}
 function jobsPanel() {
   return panel(
     "执行记录",
     S.agent_runs
       .map(
         (j) =>
-          `<details><summary>${esc(j.kind)}　${tag(j.status, j.status === "失败" ? "pink" : "blue")}　${stamp(j.created)}</summary>${j.log.map(sub).join("")}${j.error ? sub(j.error) : ""}${inProgress(j) ? btn("取消任务", "cancel:" + j.id) : btn("重新执行", "retry:" + j.id)}</details>`,
+          `<details data-job="${esc(j.id)}"><summary>#${esc(j.id)} ${esc(j.kind)}　${tag(j.status, j.status === "失败" ? "pink" : "blue")}　${stamp(j.created)}</summary>${j.log.map(sub).join("")}${j.error ? sub(j.error) : ""}${inProgress(j) ? btn("取消任务", "cancel:" + j.id) : btn("重新执行", "retry:" + j.id)}</details>`,
       )
       .join(""),
     btn("采集记录", "collections", "link") + btn("刷新", "refresh", "link", "refresh"),
@@ -213,7 +261,10 @@ function settings() {
   return `<div class="cols">${panel(
     "工作流设置",
     `<div class="form">
- <div class="actions">${select("mode", ["半自动", "手动", "持续"], c.mode)}${select("language", ["全部", "中文", "外文"], c.language)}${select("region", ["全球", "国内", "海外"], c.region)}</div>${field("采集间隔（分钟）", "interval", c.interval, "number")}${field("最低分", "minimum", c.minimum, "number")}<div class="cols">${c.times.map((t, i) => field(daily[i] + " · 北京时间", "time" + i, t, "time")).join("")}</div>${field("候选 / 研究 / 创作 / 公众号 / 小红书（逗号分隔）", "limits", c.limits.join(","))}${field("新稿默认水印", "watermark", c.watermark)}${field("评分权重 · " + labels.join(" / "), "weights", c.weights.join(","))}${btn("保存所有设置", "config", "primary")}</div>`,
+ <div class="actions">${select("mode", ["半自动", "手动", "持续"], c.mode)}${select("language", ["全部", "中文", "外文"], c.language)}${select("region", ["全球", "国内", "海外"], c.region)}</div>${field("采集间隔（分钟）", "interval", c.interval, "number")}${field("最低分", "minimum", c.minimum, "number")}
+ ${S.scheduling.sqlite ? field("自动备份 · 北京时间", "backupTime", c.backup_time, "time") : ""}
+ ${checkOption("catchUp", "服务恢复后补跑今天错过的任务", c.catch_up)}
+ ${sub("只补当前计划。漏掉多轮采集时取最近一轮。首次启动和暂停期间的任务不补跑。暂停会停止定时队列，手动任务不受影响。")}<div class="cols">${c.times.map((t, i) => field(daily[i] + " · 北京时间", "time" + i, t, "time")).join("")}</div>${field("候选 / 研究 / 创作 / 公众号 / 小红书（逗号分隔）", "limits", c.limits.join(","))}${field("新稿默认水印", "watermark", c.watermark)}${field("评分权重 · " + labels.join(" / "), "weights", c.weights.join(","))}${btn("保存所有设置", "config", "primary")}</div>`,
   )}
  <div><div id="modelSection">${modelSection()}</div>${panel(
    "预算与写作偏好",
@@ -312,12 +363,13 @@ function view() {
     case 11:
       return analytics();
     case 12:
-      return `<div class="grid">${jobsPanel()}<div>${panel("运行状态", schedule() + row("每日 03:15 · SQLite", btn("立即备份", "run:备份", "link")), more(13, "配置"))}${panel("北京时间", daily.map((name, i) => row(S.config.times[i] + "　" + name, btn("补跑", "run:" + name, "link"))).join(""))}</div></div>`;
+      return `<div class="grid">${jobsPanel()}<div>${schedulePanel()}</div></div>`;
     case 13:
       return settings();
   }
 }
 function render() {
+  const expanded = $$("details[data-job][open]").map((el) => el.dataset.job);
   const groups = { 0: "工作空间", 5: "内容创作", 8: "审核与运营", 12: "系统" };
   side.innerHTML = `<div class="brand"><img src="/static/mark.svg" alt=""><div><b>PulsePress</b><small>北辰智能内容引擎</small></div></div><nav>${pages.map((name, i) => (groups[i] ? `<small>${groups[i]}</small>` : "") + `<button data-do="go:${i}" class="${i === page ? "active" : ""}">${ic(names[i])}${name}${i === 8 && pending().length ? `<span>${pending().length}</span>` : ""}</button>`).join("")}</nav><div class="identity"><div class="avatar">北</div><div><b>小北的AI实验室</b><br><small>个人工作空间</small></div></div>`;
   const busy = S.agent_runs.find(inProgress),
@@ -346,6 +398,7 @@ function render() {
   main.innerHTML =
     `<div class="head spread"><div><h1>${pages[page]}</h1>${sub(date[0] + " 年 " + Number(date[1]) + " 月 " + Number(date[2]) + " 日　星期" + week + "　·　北京时间")}</div><div class="actions">${acts[page]}</div></div>` +
     view();
+  for (const el of $$("details[data-job]")) el.open = expanded.includes(el.dataset.job);
 }
 async function refresh() {
   S = await api("state?compact=true");
@@ -693,6 +746,8 @@ async function action(code) {
         data[k] = $("#" + k)
           .value.split(/[,，]/)
           .map(Number);
+      data.backup_time = $("#backupTime")?.value || S.config.backup_time;
+      data.catch_up = $("#catchUp").checked;
       data.times = daily.map((_, i) => $("#time" + i).value);
       await changed("config", data);
       break;
@@ -986,6 +1041,36 @@ modal.addEventListener("drop", async (e) => {
     to = ids.indexOf(+dest.dataset.asset);
   await moveCard(from, to).catch((e) => toast(e.message));
 });
+let checkingSchedule = false;
+async function checkSchedule() {
+  const available = () => S && !watching && !modal.open && !document.hidden && (page === 0 || page === 12);
+  if (checkingSchedule || !available()) return;
+  checkingSchedule = true;
+  try {
+    const info = await api("schedule");
+    if (!available()) return;
+    const updated =
+      info.head !== S.scheduling.head ||
+      info.upcoming[0]?.at !== S.scheduling.upcoming[0]?.at ||
+      info.upcoming[0]?.kind !== S.scheduling.upcoming[0]?.kind ||
+      S.now.slice(0, 10) !== info.checked?.slice(0, 10);
+    if (updated) {
+      const data = await api("state?compact=true");
+      if (!available()) return;
+      S = data;
+      render();
+      if (S.agent_runs.some(inProgress)) watch();
+    } else if ($("#scheduleCheck") && info.checked) {
+      $("#scheduleCheck").innerHTML = sub("最近检查 " + longDate(info.checked));
+    }
+  } catch {
+    if ($("#scheduleCheck")) $("#scheduleCheck").innerHTML = sub("未能连接服务，请检查启动窗口");
+  } finally {
+    checkingSchedule = false;
+  }
+}
+document.addEventListener("visibilitychange", checkSchedule);
+setInterval(checkSchedule, 20000);
 refresh().catch((e) => toast(e.message));
 
 function toMarkdown(node) {

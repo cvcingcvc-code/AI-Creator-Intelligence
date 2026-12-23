@@ -43,30 +43,37 @@ worker = None
 active = ("排队中", "执行中")
 
 
-def enqueue(kind, params=None, slot=None):
+def add_run(c, kind, params=None, slot=None, *, log=None):
+    """Caller holds queue_lock and owns the transaction (including any schedule cursor)."""
     if kind not in PLANS:
         raise ValueError("未知任务")
+    if slot and d.one(c, d.runs, slot=slot):
+        return None
+    for record in d.rows(c, d.runs, d.runs.c.status.in_(active)):
+        if record["cancel"]:
+            continue
+        if record["kind"] == kind and record["params"] == (params or {}):
+            return record["id"]
+        if kind == record["kind"] == "语义索引":
+            raise Conflict("上一批索引仍在运行，请先等它结束或取消该批次")
+    return d.add(
+        c,
+        d.runs,
+        kind=kind,
+        params=params or {},
+        slot=slot,
+        status=active[0],
+        step=0,
+        attempts=0,
+        log=log or [],
+        updated=d.now(),
+        cancel=False,
+    )
+
+
+def enqueue(kind, params=None, slot=None):
     with queue_lock, d.engine.begin() as c:
-        if slot and d.one(c, d.runs, slot=slot):
-            return None
-        for r in d.rows(c, d.runs, d.runs.c.status.in_(active)):
-            if r["kind"] == kind and r["params"] == (params or {}):
-                return r["id"]
-            if kind == r["kind"] == "语义索引":
-                raise Conflict("上一批索引仍在运行，请先等它结束或取消该批次")
-        return d.add(
-            c,
-            d.runs,
-            kind=kind,
-            params=params or {},
-            slot=slot,
-            status=active[0],
-            step=0,
-            attempts=0,
-            log=[],
-            updated=d.now(),
-            cancel=False,
-        )
+        return add_run(c, kind, params, slot)
 
 
 def schedule(cfg, clock):
@@ -82,19 +89,118 @@ def schedule(cfg, clock):
                 (start + timedelta(minutes=m), "今日工作流" if cfg["mode"] == "持续" else "全网检索")
             )
         if d.engine.dialect.name == "sqlite":
-            tasks.append((start + timedelta(hours=3, minutes=15), "备份"))
+            tasks.append((datetime.fromisoformat(f"{day}T{cfg['backup_time']}").replace(tzinfo=d.TZ), "备份"))
         for name, hhmm in zip(DAILY, cfg["times"], strict=True):
             tasks.append((datetime.fromisoformat(f"{day}T{hhmm}").replace(tzinfo=d.TZ), name))
     return sorted(tasks, key=lambda x: x[0])
 
 
+MARKER = "schedule_cursor"
+
+
+def settings(cfg):
+    return {k: cfg[k] for k in ("mode", "paused", "interval", "times", "backup_time", "catch_up")}
+
+
+def cursor(c):
+    return (d.one(c, d.settings, name=MARKER) or {}).get("value") or {}
+
+
+def due(cfg, clock, previous):
+    """Replay only today's missed times for an unchanged, enabled schedule."""
+    start = clock - timedelta(minutes=1)
+    if cfg["catch_up"] and settings(cfg) == previous.get("plan"):
+        try:
+            seen = datetime.fromisoformat(previous["checked"]).astimezone(d.TZ)
+            if seen < clock:
+                start = max(seen, clock.replace(hour=0, minute=0) - timedelta(minutes=1))
+        except (KeyError, TypeError, ValueError):
+            pass
+    missed = [(at, name) for at, name in schedule(cfg, clock) if start < at <= clock]
+    # A fresh collection feeds all missed morning stages. An all-in-one cycle already
+    # includes the editorial stages. Never queue several missed model workflows at once.
+    cycles = [p for p in missed if p[1] in ("今日工作流", "全网检索")]
+    if not cycles:
+        return missed, 0
+    latest = cycles[-1]
+    work = [p for p in missed if p[1] not in ("今日工作流", "全网检索", "分析")]
+    if latest[1] == "今日工作流":
+        work = [p for p in work if p[1] in ("复盘", "备份")]
+    work.insert(0, latest)
+    return work, len(missed) - len(work)
+
+
 def tick(clock=None):
-    clock = (clock or datetime.now(d.TZ)).replace(second=0, microsecond=0)
-    with d.engine.connect() as c:
+    clock = (clock or datetime.now(d.TZ)).astimezone(d.TZ).replace(second=0, microsecond=0)
+    stamp = clock.isoformat()
+    with queue_lock, d.engine.begin() as c:
         cfg = d.config(c)
-    for t, k in schedule(cfg, clock):
-        if t == clock:
-            enqueue(k, slot=f"{k}-{t.isoformat()}")
+        previous = cursor(c)
+        plan = settings(cfg)
+        if previous.get("checked") == stamp and previous.get("plan") == plan:
+            return
+        tasks, combined = due(cfg, clock, previous)
+        recovery = previous.get("recovery")
+        recovered = []
+        for at, kind in tasks:
+            slot = f"{kind}-{at.isoformat()}"
+            late = at < clock
+            label = "当日补跑" if late else "定时"
+            log = [f"{clock:%H:%M} · {label} · 原定 {at:%m-%d %H:%M}（北京时间）"]
+            jid = add_run(c, kind, slot=slot, log=log)
+            if jid:
+                recovered.append(
+                    dict(
+                        id=jid,
+                        kind=kind,
+                        planned=at.isoformat(),
+                        joined=d.one(c, d.runs, id=jid)["slot"] != slot,
+                    )
+                )
+        if recovered and (combined or any(t < clock for t, _ in tasks)):
+            recovery = dict(at=stamp, previous=previous.get("checked"), combined=combined, jobs=recovered)
+        d.put(c, d.settings, dict(name=MARKER), value=dict(checked=stamp, plan=plan, recovery=recovery))
+
+
+def reset_schedule(c, old, cfg, clock=None):
+    if settings(old) == settings(cfg):
+        return
+    prior = cursor(c)
+    # Set a new baseline immediately, even if pause and resume happen between ticks.
+    d.put(
+        c,
+        d.settings,
+        dict(name=MARKER),
+        value=dict(
+            plan=settings(cfg),
+            checked=(
+                (clock or datetime.now(d.TZ)).replace(second=0, microsecond=0) - timedelta(minutes=1)
+            ).isoformat(),
+            recovery=prior.get("recovery"),
+        ),
+    )
+    if cfg["paused"] or cfg["mode"] == "手动":
+        # Running manual jobs and manual queue entries are independent of automation.
+        for job in d.rows(c, d.runs, d.sa.and_(d.runs.c.slot.is_not(None), d.runs.c.status.in_(active))):
+            values = {"cancel": True, "updated": d.now()}
+            if job["status"] == active[0]:
+                values.update(
+                    status="已取消", log=[*job["log"], f"{d.now()[11:19]} · 自动化已停用，取消定时任务"]
+                )
+            d.edit(c, d.runs, job["id"], **values)
+
+
+def overview(c, cfg, clock):
+    state = cursor(c)
+    upcoming = [dict(at=t.isoformat(), kind=name) for t, name in schedule(cfg, clock) if t > clock][:8]
+    latest = c.scalar(d.sa.select(d.sa.func.max(d.runs.c.id)))
+    return dict(
+        head=latest,
+        checked=state.get("checked"),
+        recovery=state.get("recovery"),
+        upcoming=upcoming,
+        sqlite=d.engine.dialect.name == "sqlite",
+    )
 
 
 def selected():

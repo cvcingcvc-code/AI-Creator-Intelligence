@@ -47,3 +47,5 @@ python3.12 -m venv .venv
 编辑时使用「选段改写」对照并手动采用建议。手机预览支持未保存的内容。复制公众号排版会携带内嵌原理图，平台粘贴时可能过滤图片，请核对或从 ZIP 手动补图。
 
 运行离线回归用 `.venv/bin/python -m unittest discover -s tests -v`。浏览器回归需另备 Playwright、Chromium 与 Pillow，执行 `python tests/browser.py`。只测试编辑器时可以执行 `python tests/browser_offline.py`，使用明确标记的隔离样本。测试会联网读取公开来源，用独立临时数据库；不会执行真实平台写入。
+
+半自动模式默认每两小时采集。电脑睡眠或服务重启后可补跑当天错过的任务，首次启动可直接点「执行今日工作流」。在「自动化任务」查看最近检查时间和接下来的计划。在「模型与系统设置」可关闭补跑、调整 SQLite 备份时间。

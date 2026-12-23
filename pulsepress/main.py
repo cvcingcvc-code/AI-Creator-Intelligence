@@ -119,6 +119,12 @@ def require(c, table, key):
     return row
 
 
+@app.get("/api/schedule")
+def schedule_state():
+    with d.engine.connect() as c:
+        return jobs.overview(c, d.config(c), datetime.now(d.TZ))
+
+
 @app.get("/api/state")
 def state(compact: bool = False):
     with d.engine.connect() as c:
@@ -187,6 +193,7 @@ def state(compact: bool = False):
             config=cfg,
             now=d.now(),
             next=next_run,
+            scheduling=jobs.overview(c, cfg, clock),
             ranked=ranked,
             models={r["role"]: r["ready"] for r in status["roles"]},
             model_status=status,
@@ -727,6 +734,8 @@ class Config(BaseModel):
     mode: Literal["半自动", "手动", "持续"]
     paused: bool
     interval: int = Field(ge=10, le=1440)
+    catch_up: StrictBool = True
+    backup_time: str = "03:15"
     times: list[str] = Field(min_length=6, max_length=6)
     limits: list[int] = Field(min_length=5, max_length=5)
     weights: list[int] = Field(min_length=8, max_length=8)
@@ -743,7 +752,7 @@ class Config(BaseModel):
     def check(self):
         from datetime import time
 
-        if any(time.fromisoformat(t).strftime("%H:%M") != t for t in self.times):
+        if any(time.fromisoformat(t).strftime("%H:%M") != t for t in [*self.times, self.backup_time]):
             raise ValueError("时间格式 HH:MM")
         if (
             sum(self.weights) != 100
@@ -757,9 +766,12 @@ class Config(BaseModel):
 
 @app.post("/api/config")
 def configure(data: Config):
-    with d.engine.begin() as c:
-        d.add(c, d.history, value=d.config(c))
-        d.put(c, d.settings, dict(name="config"), value=data.model_dump())
+    with jobs.queue_lock, d.engine.begin() as c:
+        old = d.config(c)
+        cfg = data.model_dump()
+        jobs.reset_schedule(c, old, cfg)
+        d.add(c, d.history, value=old)
+        d.put(c, d.settings, dict(name="config"), value=cfg)
     return {"message": "配置已保存"}
 
 
