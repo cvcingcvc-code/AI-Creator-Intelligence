@@ -54,3 +54,5 @@ item_observations.details 里的 byline、doi 分别保存公开署名（论文�
 settings 中的 schedule_cursor 记录调度检查时间、生效的时间配置、最新补跑的任务号和原定时间。每个北京时间分钟最多记录一次常规检查。任务的唯一 slot 与检查进度在同一事务提交。关机期间不写库，重启根据上次检查和当前计划决定是否补跑。
 
 跨项目候选只存入 `events.analysis.model_peers`，按另一个登记项目的事件和来源记录 ID 关联。回读摘录、日期类型、实际匹配词和失败原因随 `research_notes.evidence[0].comparisons` 和写作快照保留。旧记录缺少该字段表示未做此项核对。不会增加 event_sources 行、改变原始热度或写入第二个事件的全文。沿用迁移 011。
+
+信息源检查的 `details.primary` 可包含本次失败的主地址请求主机与 HTTP 状态。原有订阅诊断按 `source, id DESC` 读取各自最近两条。仅在存在明确尝试记录时显示代理 403 域名。旧记录缺少主地址状态时不复用备用请求的 HTTP 状态。

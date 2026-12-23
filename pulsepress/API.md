@@ -80,3 +80,5 @@ GET /api/radar 可用 evidence=中英对照 或 evidence=双语待核。返回�
 GET /api/schedule 是调度状态的只读接口，返回当前计划接下来最多八次触发 upcoming、上次检查 checked、最近的补跑或合并 recovery、最新任务号 head 和 sqlite 标记。时间为带东八区偏移的 ISO 8601。POST /api/config 增加 catch_up 布尔开关与 backup_time（HH:MM，默认为 03:15）。旧版配置缺省开启当日补跑。切换到手动或暂停时，已排队的定时任务取消，运行中的定时任务到下一个检查点停止。手动任务不受影响。
 
 在 `GET /api/radar` 使用 `evidence=型号对读` 筛选。`model_peers` 提供候选事件号、来源记录号、主体、日期差与型号对照。研究后 `GET /api/topic/{tid}` 的 `note.evidence[0].comparisons` 与稿件详情的 `facts.source.comparisons` 分别返回最新研究和写稿当时的结果。每项包含 key、label、lead、other、matched、reason、checked。matched 仅指两边回读时都出现了该型号。未对读时可能没有此字段。没有通过该接口任意抓取链接的功能。
+
+`GET /api/source-access` 只读取最初 13 个内置订阅的最近两条检测。items 的 latest 和 previous 区分首选结果、备用状态码和合格数量。recovered 只统计本次 HTTP 200 且有合格主地址条目、上次主地址没有合格结果的已启用订阅。未检测的订阅不计入 no_data。proxy_hosts 是最近一轮明确收到代理 403 的内置域名去重列表，可能含备用。服务端不据此变更权限。复测沿用 `POST /api/run` 的「原有订阅复测」。

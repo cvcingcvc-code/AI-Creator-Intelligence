@@ -41,7 +41,9 @@ async function showCollections(page = 1, scope = "全部") {
       "按范围复测",
       sub(
         "临时补采只覆盖当前仍失败的公开订阅，跳过权限、代理拒绝、限流和付费搜索。更改云端网络后，可单独复测最初的订阅。",
-      ) + toolbar,
+      ) +
+        toolbar +
+        btn("原有订阅诊断", "initialAccess", "link"),
     ) +
       panel(
         "历史批次",
@@ -155,4 +157,77 @@ function downloadBatch() {
   a.download = "pulsepress-collection-" + batchData.current.id + ".json";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+
+function initialLine(item) {
+  const now = item.latest,
+    before = item.previous;
+  const primary = !item.enabled
+    ? tag("已停用")
+    : !now
+      ? tag("未检测")
+      : tag(item.recovered ? "主地址恢复" : now.label, now.direct ? "green" : "orange");
+  const alternate = now?.alternate_code
+    ? sub(
+        "备用地址　" +
+          (now.alternate_host || "未记录") +
+          " · " +
+          (now.alternate_http || "未连接") +
+          " · " +
+          (now.backup ? "有数据" : now.alternate_label || "未取得数据"),
+      )
+    : "";
+  return `<article class="item accessLine">
+    <div class="spread">${btn(item.name, "diagnose:" + item.id, "title")}<div class="badges">${primary} ${item.enabled && now?.backup ? tag("仅备用可用", "blue") : ""}</div></div>
+    <div class="accessHost">${esc(item.host)}${now?.http ? "　" + esc(now.http) : ""}</div>
+    ${now ? sub("最近检测 " + longDate(now.at) + " · " + now.qualified + " 条" + (!item.enabled ? " · " + now.label : "")) : ""}
+    ${alternate}
+    ${now?.advice && item.enabled && (now.code !== "proxy_denied" || !now.denied.length) ? sub(now.advice) : ""}
+    ${before ? sub("上次 " + longDate(before.at) + " · " + before.label + (before.backup ? " · 备用可用" : "")) : ""}
+  </article>`;
+}
+async function showInitialAccess() {
+  const request = ++collectionRequest;
+  const data = await api("source-access");
+  if (request !== collectionRequest) return;
+  const counts = `<div class="insightStats">${[
+    ["主地址可用", data.direct + " / " + data.enabled],
+    ["仅备用可用", data.backup],
+    ["无合格数据", data.no_data],
+    ["主地址恢复", data.recovered],
+  ]
+    .map(([name, n]) => `<div>${sub(name)}<b>${n}</b></div>`)
+    .join("")}</div>`;
+  const actions = `<div class="actions accessActions">${data.enabled ? btn("复测 " + data.enabled + " 个原有订阅", "recheckGroup:原有订阅复测", "primary", "refresh") : ""}${btn("刷新结果", "initialAccess", "link")}${btn("查看采集记录", "collections", "link")}</div>`;
+  const denied = data.proxy_hosts;
+  const hostList = denied.length
+    ? panel(
+        "代理拒绝的域名 · " + denied.length,
+        sub("代理拒绝了下列主地址或备用地址的连接，站点本身的状态未知。") +
+          `<textarea id="sourceHosts" class="hostList" aria-label="代理拒绝的域名" rows="4" readonly>${esc(denied.join("\n"))}</textarea>` +
+          sub("核对网络配置并使其生效后，再点击复测。复制域名不会修改网络权限。"),
+        btn("复制域名", "copy:sourceHosts"),
+      )
+    : "";
+  show(
+    "原有订阅诊断",
+    panel(
+      "最近一次结果",
+      counts +
+        sub(
+          "已检测 " +
+            data.checked +
+            " / " +
+            data.enabled +
+            " 个已启用订阅。上次未取得主地址条目，本次从主地址重新取得，才算恢复。",
+        ) +
+        actions,
+    ) +
+      hostList +
+      panel(
+        "按订阅核对",
+        sub("选择订阅名称查看原地址和记录。仅有目录线索时，主地址仍记为未取得数据。") +
+          `<div id="accessItems">${data.items.map(initialLine).join("")}</div>`,
+      ),
+  );
 }

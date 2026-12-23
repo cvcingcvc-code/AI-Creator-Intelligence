@@ -8,21 +8,29 @@ from collections import Counter
 from pathlib import Path
 
 
-def verify(path, repeat):
+def verify(path, repeat, *, initial=False):
     os.environ.update(PULSE_DATABASE_URL="", PULSE_DATA=str(path), PULSE_ENABLE_PAID="", SEARCH_API_KEY="")
     import collection_history
     import collector
     import db as d
     import monitor
+    import source_access
 
     if d.DATA != Path(path).resolve() or d.engine.dialect.name != "sqlite":
         raise RuntimeError("来源检测仅允许使用隔离的临时数据库")
     d.init()
+    if initial:
+        with d.engine.begin() as c:
+            selected = collection_history.group(c, collection_history.INITIAL)
+            c.execute(d.sources.update().values(enabled=d.sources.c.id.in_(selected)))
     runs = []
     for _ in range(repeat):
         error = None
         try:
-            collector.collect(force=True)
+            if initial:
+                collector.collect(force=True, scope=collection_history.INITIAL, source_ids=selected)
+            else:
+                collector.collect(force=True)
         except (ValueError, RuntimeError) as exc:
             error = str(exc)
         with d.engine.connect() as c:
@@ -40,9 +48,17 @@ def verify(path, repeat):
             totals["repeated"] = sum(s["check"].get("repeated", 0) for s in sources)
             recent = d.rows(c, d.batches, order=d.batches.c.id.desc(), limit=1)
             batch = collection_history.compare(c, recent[0]["id"]) if recent else None
-            runs.append(dict(at=d.now(), summary=totals | counts, error=error, batch=batch))
+            runs.append(
+                dict(
+                    at=d.now(),
+                    summary=totals | counts,
+                    error=error,
+                    batch=batch,
+                    access=source_access.report(c),
+                )
+            )
     d.engine.dispose()
-    return dict(runs=runs, sources=sources)
+    return dict(runs=runs, sources=sources, initial=initial)
 
 
 def describe_run(index, run):
@@ -60,15 +76,68 @@ def describe_run(index, run):
     return result
 
 
-def report(result):
-    from catalog import ORIGINAL_FEEDS
+def access_lines(result):
+    final = result["runs"][-1]["access"]
+    hosts = final["proxy_hosts"]
+    lines = [
+        "## 原有订阅的主地址与备用",
+        "",
+        f"本轮主地址有数据 {final['direct']} 个，只有备用可用 {final['backup']} 个，无合格数据 {final['no_data']} 个。",
+        "",
+        "仅将实际收到云代理 403 的内置域名列在这里。上游 HTTP 403、限流和空数据分别记录。此次共 "
+        + str(len(hosts))
+        + " 个。",
+        "",
+        *([*["- " + h for h in hosts], ""] if hosts else []),
+    ]
+    if result["initial"]:
+        lines.extend(["仅检测原有订阅。不采集其他渠道或统计间接线索。", ""])
+    else:
+        lines.extend(
+            [
+                "相关线索来自其他已署名目录，按目标 URL 去重，不计入主地址或备用成功。微软线索来自 Microsoft Research。论文编号指向 arXiv，可能涉及 cs.AI 以外的研究方向。",
+                "",
+            ]
+        )
+    lines.extend(
+        [
+            "| 订阅 | 主地址 | 主地址结果 | 备用地址 | 备用结果 | 相比上次 | 相关线索 |",
+            "|---|---|---|---|---|---|---:|",
+        ]
+    )
+    leads = {s["id"]: s["leads"] for s in result["sources"]}
+    for item in final["items"]:
+        now = item["latest"] or {}
+        state = now.get("label", "未检测")
+        if now.get("http"):
+            state += " " + str(now["http"])
+        other = "—"
+        if now.get("alternate_code"):
+            other = (
+                ("有数据" if now["backup"] else now.get("alternate_label") or "无合格数据")
+                + " "
+                + str(now.get("alternate_http") or "")
+            )
+        previous = item["previous"]
+        change = (
+            "主地址恢复" if item["recovered"] else ("原为" + previous["label"] if previous else "无上次记录")
+        )
+        count = leads.get(item["id"], 0) if not result["initial"] else "—"
+        lines.append(
+            f"| {item['name']} | {item['host']} | {state} | {now.get('alternate_host') or '—'} | {other} | {change} | {count} |"
+        )
+    return lines
 
+
+def report(result):
     data = result["runs"][-1]
+    flags = "--initial " if result["initial"] else ""
+    destination = "initial-report.md" if result["initial"] else "SOURCE_REPORT.md"
     totals = data["summary"]
     out = [
         "# 公开来源实测",
         "",
-        f"检测结束于 {data['at']}。运行 `python verify_sources.py --repeat {len(result['runs'])} --markdown SOURCE_REPORT.md` 可重测。使用独立空库，关闭付费搜索，逐轮重新请求。报告只列公开地址、样本链接和汇总。",
+        f"检测结束于 {data['at']}。运行 `python verify_sources.py {flags}--repeat {len(result['runs'])} --markdown {destination}` 可重测。使用独立空库，关闭付费搜索，逐轮重新请求。报告只列公开地址、样本链接和汇总。",
         "",
         "| 北京时间 | 有条目的订阅 | 主地址 | 备用 | 无匹配 | 失败 | 新增 | 去重 | 情报总数 | 事件总数 |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -94,21 +163,13 @@ def report(result):
             "",
             *[line for index, run in enumerate(result["runs"], 1) for line in describe_run(index, run)],
             "",
-            "## 原有 13 个受限订阅",
-            "",
-            "“相关线索”统计其他已署名目录中的链接，按目标 URL 去重，不计入主地址或备用成功。微软相关线索来自 Microsoft Research。论文编号指向 arXiv，可能涉及 cs.AI 以外的研究方向。具体条目可在信息源详情打开。",
-            "",
-            "| 订阅 | 主地址 | 订阅状态 | 相关线索 |",
-            "|---|---|---|---:|",
-            *[
-                f"| {s['name']} | {(s['check'].get('primary') or {}).get('reason') or s['error'] or '可读取'} | {s['status']} | {s['leads']} |"
-                for s in result["sources"]
-                if s["name"] in ORIGINAL_FEEDS
-            ],
+            *access_lines(result),
             "",
             "## 逐源结果",
             "",
-            "EMNLP、Findings 和 ACL 的 2026 论文选读仅读取各目录开头 192 KiB，保留前 12 条完整记录，不代表全卷或时间排序。",
+            "不读取候选以外的其他订阅。"
+            if result["initial"]
+            else "EMNLP、Findings 和 ACL 的 2026 论文选读仅读取各目录开头 192 KiB，保留前 12 条完整记录，不代表全卷或时间排序。",
             "",
             "| 订阅 | 主体 | 类别 | 归属 | 结果 | 读取主机 | HTTP | 毫秒 | 条数 | 最新明确发布日期 | 样本 | 说明 |",
             "|---|---|---|---|---|---|---:|---:|---:|---|---|---|",
@@ -130,12 +191,15 @@ def report(result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeat", type=int, choices=(1, 2), default=1)
-    parser.add_argument("--minimum", type=int, default=15)
+    parser.add_argument("--minimum", type=int, help="发布主体数量下限，默认全量 15，原有订阅 0")
+    parser.add_argument(
+        "--initial", action="store_true", help="只复测原有订阅，任一主地址没有返回合格条目时退出码为 1"
+    )
     parser.add_argument("--markdown", type=Path)
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        result = verify(tmp, args.repeat)
+        result = verify(tmp, args.repeat, initial=args.initial)
     if args.markdown:
         args.markdown.write_text(report(result), encoding="utf-8")
     if args.json:
@@ -145,7 +209,20 @@ def main():
         print(
             f"{run['at']} · 有效 {s['available']}/{s['enabled']} · 主体 {len(s['publishers'])} · 主机 {len(s['hosts'])} · 新增 {s['added']} · 情报 {s['raw_items']} · 事件 {s['events']}"
         )
-    if any(len(run["summary"]["publishers"]) < args.minimum or run["error"] for run in result["runs"]):
+        if args.initial:
+            access = run["access"]
+            print(
+                f"主地址 {access['direct']}/{access['enabled']} · 仅备用 {access['backup']} · 无合格数据 {access['no_data']} · 主地址恢复 {access['recovered']}"
+            )
+            if access["proxy_hosts"]:
+                print("本轮云代理明确拒绝的域名", ", ".join(access["proxy_hosts"]))
+    minimum = args.minimum if args.minimum is not None else (0 if args.initial else 15)
+    if any(
+        len(run["summary"]["publishers"]) < minimum
+        or run["error"]
+        or (args.initial and run["access"]["direct"] != run["access"]["enabled"])
+        for run in result["runs"]
+    ):
         raise SystemExit(1)
 
 

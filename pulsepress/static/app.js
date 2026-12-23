@@ -643,6 +643,9 @@ async function action(code) {
     case "coverage":
       showCoverage();
       break;
+    case "initialAccess":
+      await showInitialAccess();
+      break;
     case "collections":
       await showCollections();
       break;

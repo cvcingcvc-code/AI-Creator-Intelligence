@@ -33,6 +33,7 @@ import providers
 import radar
 import scoring
 import semantics
+import source_access
 import style_api
 import verification
 import visuals
@@ -228,6 +229,12 @@ def collection_history(page: int = 1, scope: str = "全部"):
 def collection_detail(identifier: int):
     with d.engine.connect() as c:
         return batches.compare(c, identifier)
+
+
+@app.get("/api/source-access")
+def initial_access():
+    with d.engine.connect() as c:
+        return source_access.report(c)
 
 
 @app.get("/api/source/{sid}/leads")

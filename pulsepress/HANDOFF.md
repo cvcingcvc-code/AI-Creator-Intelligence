@@ -65,3 +65,5 @@ catalog 中 ARTICLE_HOSTS 存放经核查的文章域名，SIBLING_FEEDS 是同�
 切入点通过 angles.py 与 scoring.score 共用一个事务，操作前检查队列、来源指纹和已有稿件。看 tests/test_angles.py 验证冲突、回滚和旧笔记更新。用 `python tests/browser_angles.py` 在空库联网，要求至少一条未写过且有两个不同原文角度的消息。它会重新分析、关闭页面、重启，再生成两平台稿件。
 
 跨项目对照先跑 `python -m unittest discover -s tests -p test_model_mentions.py`。再在空库用 `.venv/bin/python tests/model_mentions_live.py` 回读公开发布记录，`python tests/browser_mentions.py` 验证雷达、桌面和手机对读、首稿与导出。样本变动时按记录 ID 无序对和型号 key 去重，勿将反向匹配重复统计，也不要据此增加独立报道或热度。
+
+复测原有来源用 `.venv/bin/python verify_sources.py --initial --repeat 2 --markdown test-results/initial-report.md` 和 `python tests/browser_sources.py`。`--initial` 只有全体主地址合格才返回 0。不要用这份局部报告覆盖 SOURCE_REPORT.md。恢复标记需要最近两次检测，故正常首次连接只会显示主地址有数据。测试模拟的 13 源成功解析与实际联网状态分开记录。

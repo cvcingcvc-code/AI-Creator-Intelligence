@@ -215,7 +215,11 @@ def fetch(source):
             last_host = reader.attempts[-1].get("host") if reader.attempts else None
             report.update(retry_after=retry, retry_host=last_host or urlsplit(url).hostname)
         if not i:
-            report["primary"] = {"code": code, "reason": reason}
+            first = report["primary"] = {"code": code, "reason": reason}
+            if reader.attempts:
+                first.update(
+                    {k: reader.attempts[-1][k] for k in ("host", "http") if k in reader.attempts[-1]}
+                )
         report.update(code=code)
         last = i >= len(spec.alternatives)
         if last or code in ("blocked", "rate_limit", "address", "redirect", "tls") or retry:

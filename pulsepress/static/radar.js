@@ -139,7 +139,10 @@ function sourceManager() {
     overview +
       sub("同一机构的项目和登记渠道合并计数。新闻索引、周报和产品目录只作为线索。") +
       `<div class="actions sourcefilters"><input id="sourceQuery" aria-label="筛选来源" type="search" placeholder="搜索机构、域名、来源…" value="${esc(sourceQuery)}">${optionsFor("sourceStatus", "连接状态", sourceStates, sourceStatus)}${btn("添加订阅", "entry", "", "plus")}</div><div id="sourceList">${sourceRows()}</div>`,
-    btn("查看计数依据", "coverage", "link"),
+    '<div class="actions">' +
+      btn("原有订阅诊断", "initialAccess") +
+      btn("查看计数依据", "coverage", "link") +
+      "</div>",
     "radar",
   );
 }
