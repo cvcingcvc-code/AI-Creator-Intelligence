@@ -11,8 +11,9 @@ import sqlalchemy as sa
 import angles
 import db as d
 import evidence
+import model_mentions
 import writing
-from correlate import cues, norm
+from correlate import cues, norm, release_info
 from ingest import term_rx
 
 LABELS = ["时效性", "来源可信度", "真实关注度", "知识增量", "实用价值", "定位匹配", "视觉潜力", "差异化"]
@@ -73,19 +74,6 @@ def attention(refs):
             for _, _, r in signals
         ],
     )
-
-
-def release_info(ref):
-    version = ref["version"] or ""
-    is_preview = bool(
-        ref["prerelease"]
-        or re.search(
-            r"(?:nightly|preview|canary|alpha|beta|pre-release|(?:^|[\d.-])(?:rc|a|b|dev)\d+|latest$)",
-            version,
-            re.I,
-        )
-    )
-    return is_preview
 
 
 def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, clock, signal):
@@ -272,6 +260,7 @@ def score(c, *, only=None):
     cfg = d.config(c)
     follows = [k["word"] for k in d.rows(c, d.keywords) if k["kind"] != "黑名单"]
     grouped = evidence.references(c)
+    model_links = model_mentions.peers(grouped, clock.date())
     topics = {t["event"]: t for t in d.rows(c, d.topics)}
     events = {e["id"]: e for e in d.rows(c, d.events)}
     cards = {k["topic"]: k for k in d.rows(c, d.cards)}
@@ -337,6 +326,8 @@ def score(c, *, only=None):
             clock,
             signal,
         )
+        if eid in model_links:
+            data["model_peers"] = model_links[eid]
         data["angle_count"] = sum(1 for a in signals if a.anchor and not a.lesson.manual)
         if choice and choice["lesson"]:
             if chosen:

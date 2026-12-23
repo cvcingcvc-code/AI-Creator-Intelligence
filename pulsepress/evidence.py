@@ -13,6 +13,7 @@ import channels
 import db as d
 import distribution_evidence as distributors
 import editions
+import model_mentions
 from catalog import CATALOG, REPOS, describe, destination, publisher_host
 from correlate import text_key
 from monitor import ORIGINAL
@@ -337,17 +338,33 @@ def package(ref, read):
     return result
 
 
-def study(refs, analysis, read):
+def other_projects(c, analysis):
+    result = []
+    owners = set()
+    for hit in analysis.get("model_peers", [])[: model_mentions.MAX_OTHERS]:
+        # Follow only an internal event reference, never a supplied comparison URL.
+        rows = references(c, hit["event"])[hit["event"]]
+        if rows and rows[0]["id"] == hit["reference"] and rows[0]["owner"] not in owners:
+            result.append(rows[0])
+            owners.add(rows[0]["owner"])
+    return result
+
+
+def study(refs, analysis, read, peers=()):
     if not refs:
         raise ValueError("事件缺少可追溯记录")
     report = coverage(refs)
     evidence = []
+    primary_body = ""
     for i, ref in enumerate(refs[:12]):
         checked = False
         status = "保留出处，超出本次原文请求上限"
         if i < 4:
             try:
-                status, checked = check_page(ref, read)
+                if i == 0 and peers:
+                    status, checked, primary_body = model_mentions.read_project(ref, read, check_page)
+                else:
+                    status, checked = check_page(ref, read)
             except ReadError as exc:
                 status = f"原文未核到 · {exc}"
             except (ValueError, KeyError, TypeError, OSError):
@@ -410,4 +427,11 @@ def study(refs, analysis, read):
     }
     if separate:
         findings["版本对照"] = distributors.describe(separate)
+    if peers:
+        records = model_mentions.compare(
+            lead, primary_body, peers, read, check_page, d.datetime.now(d.TZ).date()
+        )
+        if records:
+            evidence[0]["comparisons"] = [dict(checked=d.now(), **record) for record in records]
+            findings["型号对读"] = model_mentions.summary(records)
     return evidence, findings

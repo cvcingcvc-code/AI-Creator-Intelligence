@@ -235,17 +235,23 @@ def bulletins(source, doc, reader):
     return extract(spec, rev, zh, en)
 
 
-def check(ref, read):
+def revision(ref):
     spec = BULLETINS.get(ref["name"])
-    if spec:
-        base = f"https://github.com/{spec.repository}/blob/"
-        match = re.fullmatch(
-            re.escape(base) + r"([a-f0-9]{40})/" + re.escape(spec.chinese) + r"\?plain=1#L[1-9]\d{0,5}",
-            ref["url"],
-        )
-    if not spec or not match:
+    if not spec:
+        return None
+    base = f"https://github.com/{spec.repository}/blob/"
+    match = re.fullmatch(
+        re.escape(base) + r"([a-f0-9]{40})/" + re.escape(spec.chinese) + r"\?plain=1#L[1-9]\d{0,5}",
+        ref["url"],
+    )
+    return match[1] if match else None
+
+
+def check(ref, read):
+    rev = revision(ref)
+    if not rev:
         return "原始记录不属于登记项目或未锁定修订", False
-    rev = match[1]
+    spec = BULLETINS[ref["name"]]
     base = f"{RAW}{spec.repository}/{rev}/"
     zh = read(base + spec.chinese, limit=MAX_DOCUMENT)
     en = (

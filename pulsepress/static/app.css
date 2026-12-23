@@ -1720,3 +1720,24 @@ input[type="file"] {
 .angleItem p {
   margin: 7px 0;
 }
+.comparisonCols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+.comparisonCols > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.comparisonCols p.angleQuote {
+  margin-top: 6px;
+  line-height: 1.65;
+}
+.modelPair .spread {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.modelMentions .item:first-of-type {
+  padding-top: 10px;
+}

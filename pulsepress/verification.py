@@ -61,6 +61,7 @@ def references(note):
         pending=report.get("待核问题") or "请检查原文、归属和时间",
         attribution=report.get("证据归属"),
         versions=report.get("版本对照"),
+        comparisons=(note.get("evidence") or [{}])[0].get("comparisons") or [],
     )
 
 

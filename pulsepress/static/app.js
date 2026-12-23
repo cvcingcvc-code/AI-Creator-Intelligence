@@ -463,6 +463,7 @@ async function topic(id) {
       tag(t.score + " / 100"),
     ) +
       anglePanel(id, angles, citations[0]) +
+      comparisonPanel(note?.evidence[0]?.comparisons, e.analysis.model_peers, note_stale) +
       `<div class="cols topicDetails">${panel("评分依据", score.parts.map((p) => row(`<div class="spread"><b>${esc(p.label)}</b>${p.score} / ${p.max}</div><div class="bar"><i style="width:${(100 * p.score) / (p.max || 1)}%"></i></div>${sub(p.reason)}`)).join(""))}
  ${panel(
    "事件分析",

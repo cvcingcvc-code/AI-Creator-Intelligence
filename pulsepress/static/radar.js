@@ -44,7 +44,7 @@ function filterTools() {
  ${optionsFor("category", "类别", [["", "全部类别"], ...types], f.category)}
  ${optionsFor("origin", "来源", [[0, "全部来源"], ...S.sources.map((s) => [s.id, s.name])], f.source)}
  ${optionsFor("angleFilter", "未创作角度", [["", "全部角度"], "多个角度", "已手选", "需重选"], f.angle)}
- ${optionsFor("signal", "证据", [["", "全部证据"], "有原始出处", "有互动", "中英对照", "双语待核", "多条记录", "多方报道", "仅线索"], f.evidence)}
+ ${optionsFor("signal", "证据", [["", "全部证据"], "有原始出处", "有互动", "型号对读", "中英对照", "双语待核", "多条记录", "多方报道", "仅线索"], f.evidence)}
  ${optionsFor(
    "duration",
    "日期",
@@ -100,7 +100,7 @@ function radarRows() {
         e.listed ? "索引标注 " + e.listed : null,
         e.time_label ? e.time_label + " " + longDate(e.time) : "发布时间未标注",
       ].filter(Boolean);
-      return `<article class="item radaritem"><div class="spread"><div class="grow"><div class="sub">${tag(e.category, "blue")}${tag(e.tags[0], "green")}<span>${esc(e.source)}</span>${count > 1 ? tag(count + " 条出处", "purple") : ""}${e.stage === "已创作" ? tag("已创作") : e.angle_expired ? tag("需重选角度", "orange") : e.angle_choice ? tag("已手选", "green") : e.angle_count > 1 ? tag(e.angle_count + " 个角度", "blue") : ""}</div>
+      return `<article class="item radaritem"><div class="spread"><div class="grow"><div class="sub">${tag(e.category, "blue")}${tag(e.tags[0], "green")}<span>${esc(e.source)}</span>${count > 1 ? tag(count + " 条出处", "purple") : ""}${e.model_peers?.length ? tag("可对读型号", "purple") : ""}${e.stage === "已创作" ? tag("已创作") : e.angle_expired ? tag("需重选角度", "orange") : e.angle_choice ? tag("已手选", "green") : e.angle_count > 1 ? tag(e.angle_count + " 个角度", "blue") : ""}</div>
    ${btn(e.title, "topic:" + e.topic, "title")}</div>${score}</div>
    ${e.title_zh ? sub("索引译名 · " + e.title_zh) : ""}
    ${languagePair(e, true)}
@@ -349,3 +349,43 @@ document.addEventListener("change", (event) => {
   if (event.target.closest("#radarFilters") && event.target.matches("select"))
     action("search").catch((e) => toast(e.message));
 });
+
+// A different project's release notes support only an observed mention of the same model.
+function comparisonPanel(records = [], peers = [], stale = false) {
+  if (!records?.length && !peers?.length) return "";
+  const warning = "核对型号是否出现在各自项目的材料里。不能据此推断两边兼容、功能相同或性能达标。";
+  const hints = (peers || [])
+    .filter((p) => !records.some((r) => r.other.id === p.reference))
+    .map((p) =>
+      row(
+        "<b>" + esc(p.name) + "</b>" + sub("摘要中也提到 " + Object.values(p.models).join("、")),
+        tag("待回读", "orange"),
+      ),
+    )
+    .join("");
+  function side(item) {
+    const at = item.term ? item.excerpt.indexOf(item.term) : -1;
+    const quote =
+      at < 0
+        ? ""
+        : esc(item.excerpt.slice(0, at)) +
+          "<mark>" +
+          esc(item.term) +
+          "</mark>" +
+          esc(item.excerpt.slice(at + item.term.length));
+    return `<div>${link(item.name, item.url)}${sub(item.owner + " · " + item.label + " " + longDate(item.date))}${quote ? `<p class="angleQuote" dir="auto">${quote}</p>` : sub("没有可匹配的原句")}</div>`;
+  }
+  const matches = (records || [])
+    .map(
+      (r) => `<article class="item modelPair">
+ <div class="spread"><strong>${esc(r.label)}</strong>${tag(r.matched ? "均有提及" : "需复查", r.matched ? "blue" : "orange")}</div>
+ ${sub(r.reason + " · 回读 " + longDate(r.checked))}<div class="comparisonCols">${side(r.lead)}${side(r.other)}</div></article>`,
+    )
+    .join("");
+  return panel(
+    "型号对读",
+    `<div class="modelMentions">${sub(warning)}
+ ${stale ? sub("以下为已有研究记录，材料有变化，请重新研究。") : ""}
+ ${matches}${hints ? sub("点击上方「研究原文」核对候选项目。") + hints : ""}</div>`,
+  );
+}

@@ -380,3 +380,16 @@ class Index:
         if best and (len(best) == 1 or best[0].score - best[1].score > 0.025):
             return best[0]
         return None
+
+
+def release_info(ref):
+    version = ref.get("version") or ""
+    is_preview = bool(
+        ref.get("prerelease")
+        or re.search(
+            r"(?:nightly|preview|canary|alpha|beta|pre-release|(?:^|[\d.-])(?:rc|a|b|dev)\d+|latest$)",
+            version,
+            re.I,
+        )
+    )
+    return is_preview

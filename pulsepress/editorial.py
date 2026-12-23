@@ -30,7 +30,8 @@ def research(tid):
             raise ValueError("所选选题不存在")
         event = d.one(c, d.events, id=topic["event"])
         records = evidence.references(c, event["id"])[event["id"]]
-    sources, findings = evidence.study(records, event["analysis"], get_bytes)
+        peers = evidence.other_projects(c, event["analysis"])
+    sources, findings = evidence.study(records, event["analysis"], get_bytes, peers)
     with d.engine.begin() as c:
         d.put(
             c,

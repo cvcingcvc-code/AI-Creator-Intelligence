@@ -47,6 +47,8 @@ def matches(c, q="", industry="", category="", source=0, days=0, evidence="", or
         filters.append(analysis["coverage"]["primary"][0].as_string().is_not(None))
     elif evidence == "多方报道":
         filters.append(analysis["coverage"]["owners"][1].as_string().is_not(None))
+    elif evidence == "型号对读":
+        filters.append(analysis["model_peers"][0]["event"].as_integer().is_not(None))
     elif evidence == "双语待核":
         filters.append(analysis["edition_review"].as_boolean().is_(True))
     elif evidence == "中英对照":
@@ -142,6 +144,7 @@ def matches(c, q="", industry="", category="", source=0, days=0, evidence="", or
                     "attribution",
                     "coverage",
                     "category",
+                    "model_peers",
                     "angle_count",
                     "angle_choice",
                     "angle_expired",

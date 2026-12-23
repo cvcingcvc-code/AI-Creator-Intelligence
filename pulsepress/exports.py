@@ -7,6 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from markdown_it import MarkdownIt
 
 import draft_history as history
+import model_mentions
 import visuals
 from webread import public_url
 from writing import production
@@ -83,6 +84,21 @@ def pack(c, a):
         z.writestr("article.html", '<meta charset="UTF-8">' + html(c, a, True))
         z.writestr("文案.txt", "\n\n".join(a[key] for key in ["title", "body", "tags", "comment"]))
         sources = production.sources(c, a)["evidence"]
+        comparisons = sources[0].get("comparisons") if sources else None
+        if comparisons:
+            lines = ["编辑参考 · 型号对读", model_mentions.BOUNDARY]
+            for item in comparisons:
+                lines.extend(["", item["label"], item["reason"], "回读时间 " + item["checked"]])
+                for side in ("lead", "other"):
+                    record = item[side]
+                    lines.extend(
+                        [
+                            f"{record['owner']} · {record['name']} · {record['label']} {record['date']}",
+                            record["url"],
+                            record["excerpt"] or "未取得对应原句",
+                        ]
+                    )
+            z.writestr("编辑参考-型号对读.txt", "\n".join(lines))
         versions = [v for v in sources if v.get("channel") == "下游发行记录"]
         if versions:
             text = ["编辑核对用，清单只支持版本对照。功能、性能和安全性需要另行验证。"]
