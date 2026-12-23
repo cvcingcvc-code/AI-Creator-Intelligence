@@ -14,8 +14,9 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictBool, model_validator
 
+import archive
 import collector
 import db as d
 import draft_history as history
@@ -28,6 +29,7 @@ import monitor
 import optimizer
 import providers
 import radar
+import semantics
 import verification
 import visuals
 import wechat
@@ -271,6 +273,8 @@ class Job(BaseModel):
 @app.post("/api/run")
 def run(data: Job):
     params = {}
+    if data.kind == "语义索引":
+        raise ValueError("请在历史内容库查看索引范围并确认")
     if data.kind == "来源复测":
         raise ValueError("请选择要检测的信息源")
     if data.kind.startswith("指定"):
@@ -695,7 +699,7 @@ def local_trial(role: Literal["TEXT", "REVIEW"]):
         if role == "TEXT"
         else "请指出这段测试句子缺少哪种证据，限两句话。测试句子为「这个助手可以让每个人的效率翻倍」。"
     )
-    result = models.call(role, prompt, 180, expected=ep.signature)
+    result = models.call(role, prompt, 180, expected=ep)
     if not result:
         raise ValueError("没有取得完整回复，请检查本机服务、Token 上限和调用记录")
     return {"body": result}
@@ -791,27 +795,51 @@ def entry(p: Entry):
 
 @app.get("/api/search")
 def search(q: str = ""):
-    if len(q) > 200:
-        raise ValueError("检索词过长")
-    q = re.sub(r"之前|有没有|讲过|[？?]|写过吗", "", q).strip()
     with d.engine.connect() as c:
-        if "没有发布" in q or "未发布" in q:
-            return d.rows(c, d.articles, d.articles.c.state != "已发布", d.articles.c.updated.desc(), 100)
+        return archive.find(c, archive.question(q), compact=False)["matches"]
+
+
+@app.get("/api/library")
+def library(q: str = "", platform: str = "全部", state: str = "全部", days: int = 0, page: int = 1):
     with d.engine.connect() as c:
-        t = d.articles
-        if len(q) >= 3 and c.dialect.name == "sqlite":
-            ids = (
-                c.execute(
-                    d.sa.text("SELECT rowid FROM library WHERE library MATCH :q"),
-                    {"q": '"' + q.replace('"', '""') + '"'},
-                )
-                .scalars()
-                .all()
-            )
-            condition = t.c.id.in_(ids)
-        else:
-            condition = t.c.title.icontains(q, autoescape=True) | t.c.body.icontains(q, autoescape=True)
-        return d.rows(c, t, condition, t.c.updated.desc(), 100)
+        return archive.find(c, archive.question(q, platform, state, days), page)
+
+
+@app.get("/api/semantic/status")
+def semantic_state():
+    with d.engine.connect() as c:
+        return semantics.inventory(c)[0]
+
+
+class IndexRequest(BaseModel, extra="forbid"):
+    ticket: str = Field(pattern="^[a-f0-9]{64}$")
+    allow_remote: StrictBool = False
+
+
+@app.post("/api/semantic/index")
+def request_index(p: IndexRequest):
+    with d.engine.connect() as c:
+        params = semantics.prepare_batch(c, p.ticket, p.allow_remote)
+    return {"id": jobs.enqueue("语义索引", params), "message": "已安排向量索引"}
+
+
+class SemanticRequest(BaseModel, extra="forbid"):
+    q: str = Field(min_length=1, max_length=200)
+    platform: str = "全部"
+    state: str = "全部"
+    days: int = Field(default=0, ge=0, le=3650)
+    target: str = Field(default="", max_length=64)
+    allow_remote: StrictBool = False
+    enrich: StrictBool = True
+    request_id: str = Field(default="", pattern=r"^[a-zA-Z0-9_-]{12,72}$")
+
+
+@app.post("/api/semantic")
+def semantic(p: SemanticRequest):
+    info = archive.question(p.q, p.platform, p.state, p.days)
+    return semantics.lookup(
+        info, target=p.target, allow_remote=p.allow_remote, request_id=p.request_id, enrich=p.enrich
+    )
 
 
 class Style(BaseModel):
@@ -862,15 +890,6 @@ async def reference(request: Request):
     return {"message": "参考图已保存，已提取主色"}
 
 
-@app.post("/api/semantic")
-def semantic(p: dict[str, str]):
-    query = p.get("q", "").strip()[:200]
-    if not query:
-        raise ValueError("请输入检索内容")
-    matches = models.similar(query)
-    return {"matches": matches or search(query), "semantic": bool(matches)}
-
-
 @app.post("/api/background/{vid}")
 def background(vid: int, rev: int):
     models.background(vid, rev)
@@ -919,4 +938,7 @@ if __name__ == "__main__":
     port = int(os.getenv("PULSE_PORT", "8765"))
     if "--open" in sys.argv:
         threading.Timer(2, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
-    uvicorn.run(app, host="0.0.0.0" if os.getenv("PULSE_PASSWORD") else "127.0.0.1", port=port)
+    # Avoid writing search terms and draft identifiers to process logs.
+    uvicorn.run(
+        app, host="0.0.0.0" if os.getenv("PULSE_PASSWORD") else "127.0.0.1", port=port, access_log=False
+    )

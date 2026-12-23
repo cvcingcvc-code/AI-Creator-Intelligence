@@ -52,6 +52,7 @@ function filterTools() {
      [7, "近 7 天"],
      [30, "近 30 天"],
      [90, "近 90 天"],
+     ...([0, 1, 7, 30, 90].includes(f.days) ? [] : [[f.days, "近 " + f.days + " 天"]]),
    ],
    f.days,
  )}

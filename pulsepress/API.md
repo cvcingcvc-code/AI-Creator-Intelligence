@@ -29,7 +29,11 @@
 | GET /api/article/{aid}/versions/{target}/image/{vid}.{fmt} | 按旧版参数生成 png 或 svg |
 | POST /api/article/{aid}/restore | 当前 rev、旧版 target 与 mode，取图文、文字或配图。创建新版本并重新审核 |
 | POST /api/background/{vid}?rev=...、/api/rewrite | 可选封面插画、选段改写。后者传 body 等字段，见下文 |
-| GET /api/search?q=...、POST /api/semantic | 全文搜索或语义检索，后者传 q |
+| GET /api/search?q=... | 兼容的稿件全文搜索，最多 100 条 |
+| GET /api/library | q、platform、state、days、page。返回 matches、total、pages、page、terms。每页 20 个摘要 |
+| GET /api/semantic/status | 模型、目标摘要 target、批次摘要 ticket、本批具体节选 preview、用量预估、缺口和最近任务 |
+| POST /api/semantic/index | 提交 ticket 和布尔值 allow_remote，加入 1 至 12 篇可取消索引任务，返回任务编号。材料或配置变动时可能返回 409 |
+| POST /api/semantic | q、platform、state、days、enrich、target、allow_remote、request_id。最多查询一次向量，显示前 10 篇。未索引等情况会返回全文搜索结果和原因 |
 | POST /api/config | 提交 /api/state 的完整 config 对象，评分项合计必须为 100 |
 | POST /api/source/{sid}、/api/entry | 启停来源；新增 kind、word、value，重复关键词会移除 |
 | POST /api/style、/api/style/image | name 与 content，或直接上传 PNG、JPEG 二进制 |
@@ -42,6 +46,8 @@
 状态接口支持 `?compact=true`，供网页刷新概览时使用，省略原始信息列表、文章全文和详细分析。source_health 分开统计订阅、正式发布主体、目录来源和主机。intelligence 是全库行业分布与近 7 日入库趋势。
 
 例子 `GET /api/radar?category=论文&days=30&order=评分&page=1`。检索条件「有互动」要求真实指标，「多条记录」包含同源与译文，「多方报道」只表示有多个来源主体。真实的事实确认仍由用户负责。
+
+历史库支持平台「全部、微信、小红书」和状态「全部、未发布、待审核、已确认、待手动发布、已发布」。days 为 0 至 3650，0 表示不限，按北京时间的创建日期过滤。q 最多 200 字。外部模型需管理员明确传入 allow_remote 为 true。外部查询还需刚核对的 target 与唯一的 request_id，长度为 12 至 72 位英文字母、数字、连字符或下划线。enrich 默认开启本地知识点加分。请用 semantic 字段判断是否实际进行了向量排名，similarity 为原始余弦值，bonus 为可选加分，cue 为命中的关联词。ticket 用于检测材料变化，权限仍由服务端校验。
 
 角色路径使用大写 TEXT、REVIEW、IMAGE、EMBED。型号、供应商和地址由服务端环境限定。选择主组、备用组或关闭角色均为持久设置。详见[模型连接指南](MODEL_GUIDE.md)。
 

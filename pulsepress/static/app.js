@@ -94,7 +94,6 @@ let S,
   toastTimer,
   watching = false,
   filter = "",
-  matches,
   localDraft;
 if (localStorage.getItem("theme") === "dark") document.body.classList.add("dark");
 async function api(path, data, binary = false) {
@@ -196,9 +195,6 @@ function trend() {
   );
   const values = days.map((day) => S.intelligence.days[day] || 0);
   return `<div class="spread">${days.map((day, i) => `<div class="grow"><small>${day.slice(5)}</small><h3>${values[i]}</h3><div class="bar"><i style="width:${(100 * values[i]) / Math.max(...values, 1)}%"></i></div></div>`).join("")}</div>`;
-}
-function toolsRow() {
-  return `<div class="actions"><input id="query" class="grow" placeholder="搜索历史标题、正文…" value="${esc(filter)}">${btn("语义检索", "semantic")}${btn("搜索", "search", "", "search")}</div>`;
 }
 function jobsPanel() {
   return panel(
@@ -312,7 +308,7 @@ function view() {
         )
       );
     case 10:
-      return panel("", toolsRow(true)) + panel("历史内容", articles(matches || S.articles));
+      return libraryView();
     case 11:
       return analytics();
     case 12:
@@ -354,6 +350,7 @@ function render() {
 async function refresh() {
   S = await api("state?compact=true");
   if (page === 1 && radarTab === "事件") await loadRadar();
+  if (page === 10) await fetchLibrary();
   render();
   if (S.agent_runs.some(inProgress)) watch();
 }
@@ -364,12 +361,14 @@ async function watch() {
     while (S.agent_runs.some(inProgress)) {
       await new Promise((r) => setTimeout(r, 1400));
       S = await api("state?compact=true");
+      if (page === 10 && !modal.open && indexSummary?.job && inProgress(indexSummary.job)) await refreshIndex();
       if (page !== 13 && !modal.open && page !== 1 && page !== 10) render();
     }
     if (page === 1 && !modal.open) {
       if (radarTab === "事件") await loadRadar();
       else render();
     }
+    if (page === 10 && !modal.open) await refreshIndex();
     const last = S.agent_runs[0];
     toast(last?.error || last?.kind + "已完成");
   } catch (e) {
@@ -381,7 +380,6 @@ async function watch() {
 async function run(kind, topic, platform) {
   await api("run", { kind, topic, platform });
   closeModal();
-  matches = null;
   await refresh();
   toast(kind + "已加入队列");
 }
@@ -503,7 +501,6 @@ const dirty = () =>
 async function changed(path, data, id) {
   const v = await api(path, data);
   closeModal();
-  matches = null;
   await refresh();
   if (id) await editor(id);
   toast(v.message || "已保存");
@@ -549,7 +546,7 @@ async function action(code) {
       break;
     case "go":
       page = +x;
-      matches = null;
+      resetLibrary();
       filter = "";
       radarFilter = radarDefault();
       radarTab = "事件";
@@ -644,7 +641,10 @@ async function action(code) {
       break;
     case "retry": {
       const j = item("agent_runs", x);
-      if (j.kind === "来源复测") await changed("source/" + j.params.source + "/check", {});
+      if (j.kind === "语义索引") {
+        await action("go:10");
+        toast("请检查待建索引数量后重新确认");
+      } else if (j.kind === "来源复测") await changed("source/" + j.params.source + "/check", {});
       else await run(j.kind, j.params.topic, j.params.platform);
       break;
     }
@@ -701,14 +701,25 @@ async function action(code) {
     case "topic":
       await topic(+x);
       break;
-    case "semantic": {
-      filter = $("#query").value;
-      const result = await api("semantic", { q: filter });
-      matches = result.matches;
-      render();
-      toast(result.semantic ? "已按向量相似度排列" : "向量不可用，已改用全文搜索");
+    case "semantic":
+      await semanticSearch();
       break;
-    }
+    case "libraryReset":
+      await loadLibrary(archiveDefaults());
+      break;
+    case "libraryExample":
+      await libraryExample(+x);
+      break;
+    case "bookPage":
+      await loadLibrary({ ...libraryQuery, page: +x });
+      window.scrollTo(0, 0);
+      break;
+    case "indexBatch":
+      await startIndex();
+      break;
+    case "indexRefresh":
+      await refreshIndex();
+      break;
     case "style":
       await importStyle();
       break;
@@ -773,16 +784,24 @@ async function action(code) {
       break;
     case "search":
       filter = $("#query").value;
-      if (page === 10 && filter.includes("小白")) {
+      if (page === 10 && /适合.{0,5}(?:小白|新手|入门)|(?:小白|新手).{0,5}适合/.test(filter)) {
         page = 3;
+        filter = "";
         render();
+        window.scrollTo(0, 0);
         break;
       }
-      if (page === 10 && filter.includes("热点")) {
-        const days = Math.min(3650, Number(filter.match(/(\d+)天/)?.[1] || 30));
+      if (page === 10 && /热点\s*[？?。]?\s*$/.test(filter)) {
+        const request = filter.trim().normalize("NFKC");
+        const period = request.match(/^(?:过去|最近|近)?\s*(\d{1,4})\s*天(?:内)?/);
+        const days = Math.min(3650, Math.max(1, Number(period?.[1] || 30)));
         radarFilter = {
           ...radarDefault(),
-          q: filter.replace(/过去|最近|\d+天|有|哪些|热点|[？?]/g, "").trim(),
+          q: request
+            .slice(period?.[0].length ?? 0)
+            .replace(/^\s*(?:最近|近期)?\s*(?:有哪些|的)?\s*|\s*热点\s*[？?。]?\s*$/g, "")
+            .trim()
+            .replace(/的$/, ""),
           days,
         };
         radarTab = "事件";
@@ -804,13 +823,11 @@ async function action(code) {
         };
         await loadRadar();
       } else {
-        matches = await api("search?q=" + encodeURIComponent(filter));
-        render();
+        await loadLibrary(readLibrary());
       }
       break;
     case "unpublished":
-      matches = S.articles.filter((a) => a.state !== "已发布");
-      render();
+      await loadLibrary({ ...archiveDefaults(), state: "未发布" });
       break;
     case "edit":
       await editor(+x);

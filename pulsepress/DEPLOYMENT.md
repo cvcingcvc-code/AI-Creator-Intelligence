@@ -43,3 +43,7 @@ Windows 用 `.venv\Scripts\python.exe`。save 在线备份 SQLite 并校验，�
 - 本地规则默认可用。已有本机服务可开启 PULSE_ENABLE_LOCAL，设置正 Token 上限。收费模型另需服务器开关、价格和美元预算。具体配置、目录检测、手动切换和外发范围见[模型连接指南](MODEL_GUIDE.md)。
 - 可选 Brave Search 需 PULSE_ENABLE_PAID=1、SEARCH_API_KEY、正的 SEARCH_DAILY_LIMIT，并显式启用订阅。按搜索次数单独限额，搜索费用未计入模型预算。需允许 api.search.brave.com，关键词将外发。
 - 限制网络环境需允许订阅的实际域名、api.github.com、github.com、pypi.org，以及所用模型或平台的官方域名。HTTP 403 和未授权应保留失败状态，禁止绕过。
+
+## 可选向量服务和日志
+
+见 [本机 BGE 的安装、运行与检查](optional/README.md)。可选服务单独安装，只接受同机请求。Docker 容器内的回环地址属于容器自身。不要将无鉴权模型端口映射到公网。恢复主程序备份可取回向量记录，模型权重和 .env 仍需另行准备。直接运行 main.py 默认关闭 Uvicorn 访问日志，避免留下问题原文。反向代理也应避免记录查询参数及请求正文。

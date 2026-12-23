@@ -11,11 +11,14 @@ import collector
 import db as d
 import editorial as ed
 import optimizer
+import semantics
 import visuals
+from draft_history import Conflict
 
 PLANS = {
     "今日工作流": ["采集", "分析", "研究", "创作", "配图", "审核", "整理"],
     "全网检索": ["采集", "分析"],
+    "语义索引": ["语义索引"],
     "来源复测": ["来源复测", "分析"],
     "分析": ["分析"],
     "研究": ["分析", "研究"],
@@ -46,6 +49,8 @@ def enqueue(kind, params=None, slot=None):
         for r in d.rows(c, d.runs, d.runs.c.status.in_(active)):
             if r["kind"] == kind and r["params"] == (params or {}):
                 return r["id"]
+            if kind == r["kind"] == "语义索引":
+                raise Conflict("上一批索引仍在运行，请先等它结束或取消该批次")
         return d.add(
             c,
             d.runs,
@@ -133,6 +138,8 @@ def produce():
 
 
 def stage(name, p):
+    if name == "语义索引":
+        return semantics.build(p, current_id, checkpoint)
     if name == "采集":
         return collector.collect(checkpoint=checkpoint)
     if name == "来源复测":

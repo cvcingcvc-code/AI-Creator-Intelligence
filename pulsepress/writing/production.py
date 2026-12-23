@@ -160,7 +160,7 @@ def generate(tid, event, card, note, platform, fields):
                 limit,
                 instruction,
                 trace=trace,
-                expected=ep.signature,
+                expected=ep,
                 operation=f"create/{tid}/{platform}",
             )
             if not candidate:

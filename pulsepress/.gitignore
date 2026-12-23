@@ -13,3 +13,11 @@ test-results/
 
 wheels/
 *.zip
+
+# Optional local AI inference and model assets
+.venv-*/
+*.onnx
+*.gguf
+*.tgz
+tokenizer.json
+model-manifest.json

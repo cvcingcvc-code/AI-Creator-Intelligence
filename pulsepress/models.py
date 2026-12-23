@@ -54,6 +54,15 @@ def prepare(ep, text, limit, instruction):
     }
 
 
+def valid_vector(value):
+    return (
+        isinstance(value, list)
+        and 0 < len(value) <= 16384
+        and all(type(x) in (int, float) and abs(x) < 1e30 for x in value)
+        and 1e-15 < math.hypot(*value) < 1e30
+    )
+
+
 def output(ep, doc):
     if ep.role == "IMAGE":
         encoded = doc["data"][0]["b64_json"]
@@ -61,15 +70,13 @@ def output(ep, doc):
             raise ValueError("image")
         return base64.b64decode(encoded, validate=True)
     if ep.role == "EMBED":
-        result = [float(x) for x in doc["data"][0]["embedding"]]
-        if (
-            not result
-            or len(result) > 16384
-            or not all(map(math.isfinite, result))
-            or not 0 < math.hypot(*result) < 1e30
-        ):
+        data = doc.get("data")
+        if not isinstance(data, list) or len(data) != 1:
             raise ValueError("embedding")
-        return result
+        raw = data[0]["embedding"]
+        if not valid_vector(raw):
+            raise ValueError("embedding")
+        return [float(x) for x in raw]
     choice = doc["choices"][0]
     text = choice["message"]["content"]
     if (
@@ -121,7 +128,7 @@ def call(role, text, limit=0, instruction="", *, expected=None, trace=None, oper
             return blocked("角色已停用或服务地址已改变")
         if not ep.configured:
             return blocked("未配置" + providers.LABELS[role] + "模型")
-        if expected is not None and expected != ep.signature:
+        if expected is not None and expected != ep:
             return blocked("模型配置已变化，本次未发送")
         if role in ("TEXT", "REVIEW") and not 1 <= limit <= 8000:
             return blocked("输出上限无效")
@@ -242,34 +249,3 @@ def background(vid, rev):
         if created:
             path.unlink(missing_ok=True)
         raise
-
-
-def similar(query):
-    opts = options("EMBED")
-    if not opts:
-        return []
-    model = opts.signature
-    q = call("EMBED", query, expected=model)
-    if not q:
-        return []
-    result = []
-    with d.engine.connect() as c:
-        entries = d.rows(c, d.articles, order=d.articles.c.updated.desc(), limit=50)
-    for a in entries:
-        key = dict(article=a["id"], rev=a["rev"], model=model)
-        with d.engine.connect() as c:
-            v = d.one(c, d.vectors, **key)
-        if v:
-            emb = v["embedding"]
-        else:
-            emb = call("EMBED", a["title"] + " " + a["body"][:500], expected=model)
-            if not emb:
-                break
-            with d.engine.begin() as c:
-                d.put(c, d.vectors, key, embedding=emb)
-        if len(q) == len(emb):
-            score = sum(x * y for x, y in zip(q, emb, strict=True)) / max(
-                1e-12, math.hypot(*q) * math.hypot(*emb)
-            )
-            result.append(a | {"similarity": round(score, 3)})
-    return sorted(result, key=lambda a: -a["similarity"])[:10]

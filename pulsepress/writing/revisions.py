@@ -319,7 +319,7 @@ def propose(data: Paragraph):
                 text,
                 1100,
                 task,
-                expected=ep.signature,
+                expected=ep,
                 trace=trace,
                 operation=f"rewrite/{data.article}/{data.rev}/{data.request_id}",
             )

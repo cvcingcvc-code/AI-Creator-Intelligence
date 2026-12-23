@@ -1323,3 +1323,105 @@ input[type="file"] {
     padding: 6px 9px;
   }
 }
+
+.historyFilters {
+  display: grid;
+  gap: 14px;
+}
+.historyFilters .criteria {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 12px;
+}
+.libraryItem .sub {
+  margin: 5px 0;
+}
+.libraryItem .grow,
+.libraryItem .muted {
+  overflow-wrap: anywhere;
+}
+.libraryItem .muted {
+  line-height: 1.65;
+}
+.libraryItem .tag {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.libraryItem .artthumb {
+  width: 84px;
+  height: 88px;
+  object-fit: contain;
+  background: var(--bg);
+}
+.bookPages {
+  justify-content: center;
+  margin-top: 18px;
+}
+.progressText {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.progressText .bar {
+  width: 100%;
+  margin: 0;
+}
+.progressText .bar i {
+  background: var(--green);
+}
+#historyResults .sectionhead {
+  margin-bottom: 10px;
+}
+@media (max-width: 680px) {
+  .historyFilters .criteria {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .historyFilters #query {
+    width: 100%;
+    flex-basis: 100%;
+  }
+  .sampleQueries {
+    display: grid;
+    justify-items: start;
+  }
+  .libraryItem {
+    align-items: flex-start;
+  }
+  .libraryItem .artthumb {
+    width: 50px;
+    height: 60px;
+  }
+  .libraryItem .sub {
+    gap: 4px;
+  }
+  .libraryItem > button.link {
+    display: none;
+  }
+  #indexPanel .spread {
+    flex-wrap: wrap;
+  }
+}
+.glossaryOption {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.glossaryOption input {
+  width: 16px;
+  margin: 0;
+}
+.modelExcerpts summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-size: 13px;
+}
+.modelExcerpts p {
+  white-space: pre-line;
+  font-size: 14px;
+  line-height: 1.8;
+}
