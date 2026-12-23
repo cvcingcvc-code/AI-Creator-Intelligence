@@ -1649,6 +1649,7 @@ input[type="file"] {
   .versionEvidence {
     padding: 12px;
   }
+  .leadDetails .spread.item,
   .versionEvidence .spread.item {
     flex-direction: column;
     align-items: flex-start;

@@ -12,7 +12,7 @@ import bulletins
 import channels
 import db as d
 import distribution_evidence as distributors
-from catalog import CATALOG, REPOS, describe
+from catalog import CATALOG, REPOS, describe, destination, publisher_host
 from correlate import text_key
 from monitor import ORIGINAL
 from webread import Document, ReadError, article_url
@@ -39,14 +39,8 @@ def references(c, event_id=None):
         host = urlsplit(r["url"]).hostname
         listed = m.get("listed_source")
         claim = spec.attribution
-        if spec.kind in ("rss", "news") and spec.attribution in ORIGINAL:
-            publisher = urlsplit(spec.url).hostname
-            if (
-                host != publisher
-                and not ((host or "").endswith(".arxiv.org") or host == "arxiv.org")
-                and not (spec.name == "Microsoft AI" and host == "www.microsoft.com")
-            ):
-                claim = "外链线索"
+        if spec.kind in ("rss", "news") and spec.attribution in ORIGINAL and not publisher_host(spec, host):
+            claim = "外链线索"
         events[r["event"]].append(
             dict(
                 id=r["id"],
@@ -79,6 +73,7 @@ def references(c, event_id=None):
                 time_hint=m.get("time_hint"),
                 time_label=m.get("time_label"),
                 listed_source=listed,
+                destination=destination(m.get("related_to"), r["url"]),
                 via=m.get("via"),
                 citations=m.get("citations", []),
                 title_zh=m.get("title_zh"),
@@ -369,6 +364,7 @@ def study(refs, analysis, read):
                     "channel",
                     "owner",
                     "listed_source",
+                    "destination",
                     "byline",
                     "doi",
                     "scope",

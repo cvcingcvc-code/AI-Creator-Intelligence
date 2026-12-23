@@ -47,3 +47,7 @@
 ### 对照软件版本
 
 执行 `.venv/bin/python tests/versions_live.py`，每个登记项目优先取一条非预发布记录。需联网，数据来自另一套临时库。若标为版本不同，先查看上游与下游各自发布时间。下游采用上一版不意味着上游发布有误。维护 distribution_evidence.py 时一起核对清单的包名、项目地址与版本变量，不运行任何安装脚本。
+
+### 目录线索
+
+catalog 中 ARTICLE_HOSTS 存放经核查的文章域名，SIBLING_FEEDS 是同机构材料清单。维护时只收录该机构自己的项目。即使公司名一致也不要自动推断两个来源互相印证。tests/test_attribution.py 覆盖跨域链接、目录变化及同名自定义源。

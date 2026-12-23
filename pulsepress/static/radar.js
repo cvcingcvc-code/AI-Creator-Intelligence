@@ -15,7 +15,7 @@ let radarFilter = radarDefault(),
   sourceQuery = "",
   radarTab = "事件",
   radarRequest = 0;
-const sourceStates = ["全部", "有数据", "待处理", "备用可用", "已停用"];
+const sourceStates = ["全部", "原有订阅", "有数据", "待处理", "备用可用", "已停用"];
 const healthTone = (s) =>
   ["正常", "未变化"].includes(s) ? "green" : s === "备用可用" ? "blue" : s === "失败" ? "pink" : "orange";
 const longDate = (s) => (s ? s.slice(0, 16).replace("T", " ") : "未标注");
@@ -136,6 +136,7 @@ function sourceRows() {
     return (
       (!q || [s.name, s.owner, s.primary_host, s.category].join(" ").toLowerCase().includes(q)) &&
       (sourceStatus === "全部" ||
+        (sourceStatus === "原有订阅" && s.initial) ||
         (sourceStatus === "有数据" && ok) ||
         (sourceStatus === "待处理" && s.enabled && !ok) ||
         (sourceStatus === "备用可用" && ok && s.check?.fallback) ||
@@ -147,7 +148,7 @@ function sourceRows() {
     (selected
       .map((s) => {
         const state = s.enabled ? s.status : "已停用";
-        return `<div class="item srcrow"><div>${btn(s.name, "diagnose:" + s.id, "title")}<div class="sub">${esc(s.owner)} · ${esc(s.attribution)} · ${esc(s.primary_host)}${s.leads ? tag("间接线索 " + s.leads, "purple") : ""}</div></div>
+        return `<div class="item srcrow"><div>${btn(s.name, "diagnose:" + s.id, "title")}<div class="sub">${esc(s.owner)} · ${esc(s.attribution)} · ${esc(s.primary_host)}${s.companions?.length ? tag("同机构渠道 " + s.companions.length, "blue") : ""}${s.leads ? tag("间接线索 " + s.leads, "purple") : ""}</div></div>
     <div>${tag(state, healthTone(state))} ${s.enabled && s.count ? esc(s.count) + " 条" : ""}
     ${sub((s.error || s.check?.host || "等待检测") + " · " + stamp(s.checked))}</div>
     <div class="actions">${btn("详情", "diagnose:" + s.id, "link")}${btn(s.enabled ? "停用" : "启用", "toggle:" + s.id, "link")}</div></div>`;
@@ -174,6 +175,39 @@ function showCoverage() {
           .map(([k, v]) => kv(k, v + " 个订阅"))
           .join(""),
       ),
+  );
+}
+function sisterSources(s) {
+  const others = (s.companions || []).map((id) => item("sources", id)).filter(Boolean);
+  if (!others.length) return "";
+  return panel(
+    "同一机构的其他公开材料",
+    sub("这些订阅有数据，内容范围与当前栏目可能不同。它们不计入当前订阅的可用性，也不构成独立佐证。") +
+      others
+        .map((other) =>
+          row(
+            btn(other.name, "diagnose:" + other.id, "title") +
+              sub(other.attribution + " · " + other.count + " 条 · 最近检测 " + longDate(other.checked)),
+            btn("查看事件", "fromSource:" + other.id, "link"),
+          ),
+        )
+        .join(""),
+  );
+}
+function showTarget(dst) {
+  if (!dst?.target) return "";
+  return `<div class="sub">${tag(dst.hint, dst.matches ? "blue" : "orange")}${esc(dst.host || "未知域名")}</div>`;
+}
+function leadDetails(v) {
+  return row(
+    link(v.title, v.url) +
+      showTarget(v.destination) +
+      sub(v.name + (v.label ? " · 标注为 " + v.label : "") + " · 采集 " + longDate(v.updated)) +
+      (v.reported ? sub((v.time_label || "目录标注") + " " + longDate(v.reported)) : "") +
+      sub((v.checked ? longDate(v.checked) + " 研究记录 · " : "") + v.result) +
+      (v.via ? link("查看目录", v.via) : "") +
+      (v.paper ? " · " + link("按编号查论文", v.paper) : ""),
+    v.topic ? btn("查看事件", "topic:" + v.topic, "link") : "",
   );
 }
 async function showCheck(id) {
@@ -210,20 +244,18 @@ async function showCheck(id) {
           `<div class="sub">${(c.samples || []).map((u, i) => link("样本 " + (i + 1), u)).join("")}</div>`,
         tag(c.route || "待检测"),
       ) +
+      sisterSources(s) +
       (leads.length
         ? panel(
             "其他渠道收录的相关线索",
             sub(
-              "历史共 " + s.leads + " 个链接，以下最多展示 10 条。取自其他目录，主地址可用性和原文仍需单独核对。",
+              "历史共 " +
+                s.leads +
+                " 个链接，以下最多展示 10 条。域名只用于比较链接指向。作者、正文和发布时间仍需核对。",
             ) +
-              leads
-                .map((v) =>
-                  row(
-                    link(v.title, v.url) + sub(v.name + " · " + longDate(v.updated)),
-                    v.topic ? btn("查看事件", "topic:" + v.topic, "link") : "",
-                  ),
-                )
-                .join(""),
+              '<div class="leadDetails">' +
+              leads.map(leadDetails).join("") +
+              "</div>",
           )
         : "") +
       panel(
@@ -257,6 +289,7 @@ function citationList(refs, note) {
           (r.byline ? sub("署名 · " + r.byline) : "") +
           (r.doi ? sub("DOI · " + r.doi) : "") +
           (r.listed_source ? sub("索引标注来源 · " + r.listed_source) : "") +
+          showTarget(r.destination) +
           sub(r.excerpt) +
           sub(time + " · 采集 " + longDate(r.created)) +
           sub("归并依据 · " + r.reason) +

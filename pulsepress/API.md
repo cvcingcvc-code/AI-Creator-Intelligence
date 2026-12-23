@@ -70,3 +70,5 @@ POST /api/article/{aid}/preview 使用与保存相同的字段，返回 html 与
 POST /api/rewrite 接收 body、article、rev、mode 与可选 use_model、request_id。默认只用本地规则。调用模型时要求指定稿件、版本和 12 至 72 位本次请求编号。同一编号不会重复发模型请求。选段上限 2000 字。响应含建议正文、类型、差异片段、锁定提示和模型调用情况。该操作不会保存文章或核验意见。
 
 对已适配的软件研究，note.evidence 的下游发行记录同时返回 owner、expected、version、alignment、status、checked 和 url。alignment 表示一致、版本不同或未核到。note.findings 的版本对照概述和 article.facts.source.versions 区别于独立核验。
+
+来源的 initial 标出原有订阅，companions 为同机构有数据的已登记来源 ID。GET /api/source/{sid}/leads 按链接去重显示最近 10 条目录线索。destination 只比较目标主机，checked 和 result 取自包含该条目的最近研究记录。

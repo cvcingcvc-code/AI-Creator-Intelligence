@@ -594,3 +594,48 @@ def lead_source(meta):
         return "arXiv · AI"
     label = meta.get("listed_source", "")
     return RELATED_LABELS.get(label, label) if label else ""
+
+
+# A publication can have its own article host. Do not accept subdomains by suffix
+# or infer authorship from the directory's name, a repository owner or a URL path.
+ARTICLE_HOSTS = {s.name: {urlsplit(s.url).hostname} for s in PROVIDER_FEEDS}
+ARTICLE_HOSTS.update(
+    {
+        "Microsoft AI": {"blogs.microsoft.com", "www.microsoft.com"},
+        "arXiv · AI": {"arxiv.org"},
+        "Hacker News": {"news.ycombinator.com"},
+        "量子位": {"www.qbitai.com", "qbitai.com"},
+        "36氪": {"36kr.com", "www.36kr.com"},
+    }
+)
+
+
+def publisher_host(spec, host):
+    if spec.kind == "custom" or not host:
+        return False
+    return host in ARTICLE_HOSTS.get(spec.name, {urlsplit(spec.url).hostname})
+
+
+def destination(name, url):
+    """Compare only the hostname. This is never evidence of article content."""
+    if name not in ORIGINAL_FEEDS:
+        return {}
+    try:
+        host = urlsplit(url).hostname
+    except (TypeError, ValueError):
+        host = None
+    same = host in ARTICLE_HOSTS[name]
+    return dict(target=name, host=host, matches=same, hint="域名相符" if same else "跳转至其他站点")
+
+
+# Explicit editorial links to sibling channels, excluding wrappers, forks and
+# third-party indexes. Include only the configured publisher's own material.
+SIBLING_FEEDS = {
+    "OpenAI": ("OpenAI Cookbook", "OpenAI · 公开项目", "OpenAI Codex", "OpenAI Python"),
+    "Anthropic News": ("Anthropic Cookbook", "Anthropic · 公开项目", "Claude Code"),
+    "Google AI": ("Google Research · 项目", "Gemini CLI"),
+    "DeepMind": ("DeepMind · 研究项目",),
+    "Microsoft AI": ("微软 · AI 工程", "AutoGen", "ONNX Runtime"),
+    "NVIDIA": ("NVIDIA · AI 工程", "TensorRT-LLM"),
+    "Hugging Face": ("Transformers", "Candle · Rust"),
+}

@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 import sqlalchemy as sa
 
 import db as d
-from catalog import describe
+from catalog import CATALOG, ORIGINAL_FEEDS, SIBLING_FEEDS, describe, destination
 
 ORIGINAL = {
     "机构声明",
@@ -53,7 +53,8 @@ def metadata(c):
             src
             | dict(
                 owner=spec.owner,
-                leads=counts.get(spec.name, 0),
+                initial=spec.kind != "custom" and spec.name in ORIGINAL_FEEDS,
+                leads=counts.get(spec.name, 0) if spec.kind != "custom" else 0,
                 category=spec.category,
                 attribution=spec.attribution,
                 region=spec.region,
@@ -62,6 +63,19 @@ def metadata(c):
                 check=public,
             )
         )
+    current = {
+        CATALOG[s["url"]].name: s
+        for s in result
+        if s["url"] in CATALOG and s["enabled"] and s["status"] in SUCCEEDED and s["count"] and s["check"]
+    }
+    for s in result:
+        s["companions"] = [
+            other["id"]
+            for name in (SIBLING_FEEDS.get(describe(s).name, ()) if s["initial"] else ())
+            if (other := current.get(name))
+            and other["owner"] == s["owner"]
+            and other["attribution"] in ORIGINAL
+        ]
     return result
 
 
@@ -92,16 +106,77 @@ def overview(sources):
 
 
 def leads(c, source):
-    o = d.observations.c
-    q = (
-        sa.select(o.url, o.title, o.updated, d.sources.c.name, d.topics.c.id.label("topic"))
-        .select_from(
-            d.observations.join(d.raw, o.item == d.raw.c.id)
-            .join(d.sources, o.source == d.sources.c.id)
-            .outerjoin(d.topics, d.topics.c.event == d.raw.c.event)
+    """Show the latest observation per URL alongside its actual research snapshot."""
+    spec = describe(source)
+    if spec.kind == "custom" or spec.name not in ORIGINAL_FEEDS:
+        return []
+    o, t, n = d.observations.c, d.topics.c, d.notes.c
+    ids = (
+        sa.select(
+            o.id,
+            sa.func.row_number()
+            .over(partition_by=o.url, order_by=(o.updated.desc(), o.id.desc()))
+            .label("pos"),
         )
-        .where(o.details["related_to"].as_string() == source["name"])
+        .where(o.details["related_to"].as_string() == spec.name)
+        .subquery()
+    )
+    q = (
+        sa.select(
+            o.id,
+            o.url,
+            o.title,
+            o.updated,
+            o.details,
+            d.sources.c.name,
+            t.id.label("topic"),
+            n.evidence,
+            n.updated.label("checked"),
+        )
+        .select_from(
+            d.observations.join(ids, ids.c.id == o.id)
+            .join(d.raw, o.item == d.raw.c.id)
+            .join(d.sources, o.source == d.sources.c.id)
+            .outerjoin(d.topics, t.event == d.raw.c.event)
+            .outerjoin(d.notes, n.topic == t.id)
+        )
+        .where(ids.c.pos == 1)
         .order_by(o.updated.desc(), o.id.desc())
         .limit(10)
     )
-    return [dict(r) for r in c.execute(q).mappings()]
+    result = []
+    for row in c.execute(q).mappings():
+        item = dict(row)
+        meta = item.pop("details")
+        evidence = item.pop("evidence") or []
+        snapshot = next(
+            (v for v in evidence if v.get("id") == item["id"] and v.get("url") == item["url"]), {}
+        )
+        if not snapshot:
+            item["checked"] = None
+            item["result"] = "尚未核对原文"
+        elif snapshot.get("title") != item["title"]:
+            item["result"] = "线索标题已变化，需重新核对"
+        else:
+            item["result"] = snapshot.get("status") or "原文待核对"
+        result.append(
+            item
+            | dict(
+                destination=destination(spec.name, item["url"]),
+                label=meta.get("listed_source"),
+                reported=meta.get("time_hint"),
+                time_label=meta.get("time_label"),
+                via=meta.get("via"),
+                paper=next(
+                    (
+                        url
+                        for url in meta.get("citations", [])
+                        if spec.name == "arXiv · AI"
+                        and url.startswith("https://arxiv.org/abs/")
+                        and url != item["url"]
+                    ),
+                    None,
+                ),
+            )
+        )
+    return result

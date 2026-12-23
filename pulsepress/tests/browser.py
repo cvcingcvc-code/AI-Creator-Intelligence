@@ -168,6 +168,42 @@ def radar_checks(page, click, state):
     click("radarTab:来源")
     expect(page.locator("#sourceList .srcrow")).to_have_count(len(state["sources"]))
     page.screenshot(path=ART / "sources.png")
+    page.select_option("#sourceStatus", "原有订阅")
+    expect(page.locator("#sourceList .srcrow")).to_have_count(13)
+    by_name = {s["name"]: s for s in state["sources"] if s["initial"]}
+    inspected = 0
+    print("related channels", {s["name"]: (s["leads"], len(s["companions"])) for s in by_name.values()})
+    for name in ["机器之心", "Hacker News", "OpenAI", "arXiv · AI"]:
+        src = by_name[name]
+        if not src["leads"]:
+            continue
+        sid = str(src["id"])
+        actual = read("source/" + sid + "/leads")
+        assert len(actual) == min(10, src["leads"])
+        click("diagnose:" + sid)
+        rows = page.locator("dialog .leadDetails .item")
+        expect(rows).to_have_count(len(actual))
+        for elt, rec in zip(rows.all(), actual, strict=True):
+            expect(elt).to_contain_text(rec["destination"]["host"])
+            expect(elt).to_contain_text(rec["destination"]["hint"])
+            expect(elt).to_contain_text(rec["result"])
+            if rec["paper"]:
+                expect(elt).to_contain_text("按编号查论文")
+        if src["companions"]:
+            expect(page.locator("dialog")).to_contain_text("同一机构的其他公开材料")
+        if name == "OpenAI":
+            page.set_viewport_size({"width": 360, "height": 804})
+            rows.first.scroll_into_view_if_needed()
+            assert page.locator("dialog").evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
+            page.screenshot(path=ART / "origins-mobile.png")
+            rows.first.locator("button").click()
+            expect(page.locator("dialog")).to_contain_text("归并依据")
+            expect(page.locator("dialog")).to_contain_text(actual[0]["destination"]["hint"])
+            page.set_viewport_size({"width": 1440, "height": 960})
+        click("close")
+        inspected += 1
+    print("real index panels", inspected)
+    page.select_option("#sourceStatus", "全部")
     page.fill("#sourceQuery", "Hugging Face")
     target = next(s for s in state["sources"] if s["name"] == "Hugging Face")
     click("diagnose:" + str(target["id"]))
