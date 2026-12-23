@@ -47,3 +47,5 @@ item_observations.details 里的 byline、doi 分别保存公开署名（论文�
 首次补录论文 DOI 时，对 item_features 只填充空标识。原始链接、首次来源和规范化题名必须对应同一条已存记录，且新标识尚未被其他记录占用。保留原有 raw_items、events、成稿及版本关联。
 
 研究笔记 research_notes.evidence 中的「下游发行记录」记录本次对照的来源、上游版本、清单版本、对照时间及状态。verified 在这类记录中仅指版本一致，不计入原文或独立核验计数。旧研究笔记可无此类记录。
+
+项目公告将固定修订和行号写入 item_observations.url。details 内的 series_id 由项目、标注日和正文短摘指纹构成，可选的 parallel 或 parallel_warning 保存同修订英文对照。events.analysis.observation 指明主摘要使用的观察记录，避免同网址的另一目录覆盖。

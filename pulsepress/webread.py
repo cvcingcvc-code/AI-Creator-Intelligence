@@ -72,6 +72,16 @@ def public_url(url, resolve=False):
         host = "[" + host + "]"
     # Keep hash routes used as actual page IDs, drop ordinary anchors for dedup.
     fragment = u.fragment if u.fragment.startswith(("/", "!")) or host == "duanyytop.github.io" else ""
+    # GitHub's exact-revision plain view anchors are item identifiers.
+    if (
+        host == "github.com"
+        and u.query == "plain=1"
+        and re.fullmatch(
+            r"/[\w.-]+/[\w.-]+/blob/[0-9a-f]{40}/(?:readme/)?README(?:_(?:zh|cn|CN))?\.md", u.path
+        )
+        and re.fullmatch(r"L[1-9]\d{0,5}", u.fragment)
+    ):
+        fragment = u.fragment
     query = [
         (k, v)
         for k, v in parse_qsl(u.query, keep_blank_values=True)

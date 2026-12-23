@@ -12,6 +12,7 @@ import bulletins
 import channels
 import db as d
 import distribution_evidence as distributors
+import editions
 from catalog import CATALOG, REPOS, describe, destination, publisher_host
 from correlate import text_key
 from monitor import ORIGINAL
@@ -77,6 +78,8 @@ def references(c, event_id=None):
                 via=m.get("via"),
                 citations=m.get("citations", []),
                 title_zh=m.get("title_zh"),
+                parallel=m.get("parallel"),
+                parallel_warning=m.get("parallel_warning"),
                 byline=m.get("byline"),
                 scope=m.get("scope"),
                 doi=m.get("doi"),
@@ -92,7 +95,7 @@ def references(c, event_id=None):
                 -r["trust"],
                 -int(bool(r["published"])),
                 -int(len(r["excerpt"]) >= 80),
-                r["id"],
+                -r["id"] if r["kind"] == "bulletin" else r["id"],
             )
         )
     return events
@@ -257,6 +260,8 @@ def acl_record(ref, read):
 
 
 def check_page(ref, read):
+    if ref["kind"] == "bulletin":
+        return editions.check(ref, read)
     if ref["kind"] == "journal":
         return bulletins.check(ref, read)
     if ref["kind"] == "acl":
@@ -368,6 +373,8 @@ def study(refs, analysis, read):
                     "byline",
                     "doi",
                     "scope",
+                    "parallel",
+                    "parallel_warning",
                     "version",
                     "reason",
                     "route",
@@ -389,6 +396,8 @@ def study(refs, analysis, read):
     pending = "确认原始链接、发布时间、实施条件和适用范围"
     if lead["version"]:
         pending = "确认是否为稳定版、对应仓库及变更范围。用例验证需另行记录"
+    elif lead.get("parallel_warning"):
+        pending = lead["parallel_warning"]["warning"] + "。两版均出自同一项目。"
     elif lead["category"] == "论文":
         pending = "核对作者、论文版本、实验设置、数据集和同行评审状态"
     findings = {

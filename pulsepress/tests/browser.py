@@ -151,6 +151,29 @@ def radar_checks(page, click, state):
             assert read("radar?" + urlencode({"q": "https://doi.org/" + ref["doi"]}))["total"] > 0
         click("close")
     click("radarReset")
+    for mode, key in (("中英对照", "parallel"), ("双语待核", "parallel_warning")):
+        found = read("radar?" + urlencode({"evidence": mode}))
+        print("edition", mode, found["total"])
+        if not found["total"]:
+            continue
+        record = found["items"][0]
+        pair = record[key]
+        page.locator("#signal").select_option(mode)
+        expect(page.locator("#results .languagePair").first).to_contain_text(pair["title"])
+        assert read("radar?" + urlencode({"q": pair["title"][:40]}))["total"]
+        click("topic:" + str(record["topic"]))
+        panel = page.locator("dialog .languagePair").first
+        expect(panel).to_contain_text("同源材料")
+        expect(panel.locator("a")).to_have_attribute("href", pair["url"])
+        if pair["warning"]:
+            expect(panel).to_contain_text(pair["warning"])
+        page.set_viewport_size({"width": 360, "height": 844})
+        panel.scroll_into_view_if_needed()
+        assert page.locator("dialog").evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
+        page.screenshot(path=ART / (key + "-mobile.png"))
+        page.set_viewport_size({"width": 1440, "height": 960})
+        click("close")
+    click("radarReset")
     page.locator("#query").fill("Claude Code")
     click("search")
     expect(page.locator("#results")).to_contain_text("Claude Code")

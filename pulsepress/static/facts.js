@@ -50,7 +50,7 @@ function factLinks(data) {
     <summary>${tag(ref.channel || "旧记录", "blue")} <b>${esc(ref.name)}</b> · ${esc(ref.status)}</summary>
     ${sub([ref.owner, ref.checked ? "核对时间 " + longDate(ref.checked) : ref.published?.slice(0, 10) || (ref.time_hint && ref.time_label ? ref.time_label + " " + longDate(ref.time_hint) : "原始时间未知"), ref.version].filter(Boolean).join(" · "))}
     ${ref.byline ? sub("署名 · " + ref.byline) : ""}${ref.doi ? sub("DOI · " + ref.doi) : ""}${ref.scope ? sub("抽样范围 · " + ref.scope) : ""}
-    ${link(ref.title || "打开来源", ref.url)}
+    ${link(ref.title || "打开来源", ref.url)}${languagePair(ref)}
     ${ref.excerpt ? sub(ref.excerpt) : ""}
     ${ref.via && ref.via !== ref.url ? link("收录页面", ref.via) : ""}
     </details>`,

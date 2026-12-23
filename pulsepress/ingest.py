@@ -210,6 +210,24 @@ class Store:
             # A translated edition or a moved copy from the same channel stays available
             # as an observation, not another independent story.
             item = self.event_sources[event].get(sid) if event else None
+            if item and spec.kind == "bulletin" and match.kind == "identifier":
+                # Keep the original, immutable line links for an unchanged bilingual notice.
+                # A README commit can move every line while adding just one actual update.
+                prior = d.rows(
+                    self.c,
+                    d.observations,
+                    sa.and_(d.observations.c.source == sid, d.observations.c.item == item),
+                )
+
+                def edition(data):
+                    link = data.get("parallel") or data.get("parallel_warning") or {}
+                    return link.get("title"), link.get("warning")
+
+                for earlier in prior:
+                    if earlier["details"].get("series_id") == f["identity"] and edition(
+                        earlier["details"]
+                    ) == edition(meta):
+                        return dict(added=False, url=earlier["url"], published=published, hint=hint)
             if item and match.kind in {"identifier", "title", "syndication"}:
                 self.by_url[url] = (item, event, sid)
             else:

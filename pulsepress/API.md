@@ -72,3 +72,5 @@ POST /api/rewrite 接收 body、article、rev、mode 与可选 use_model、reque
 对已适配的软件研究，note.evidence 的下游发行记录同时返回 owner、expected、version、alignment、status、checked 和 url。alignment 表示一致、版本不同或未核到。note.findings 的版本对照概述和 article.facts.source.versions 区别于独立核验。
 
 来源的 initial 标出原有订阅，companions 为同机构有数据的已登记来源 ID。GET /api/source/{sid}/leads 按链接去重显示最近 10 条目录线索。destination 只比较目标主机，checked 和 result 取自包含该条目的最近研究记录。
+
+GET /api/radar 可用 evidence=中英对照 或 evidence=双语待核。返回的 parallel 与 parallel_warning 含英文短标题、固定行链接、共同标记与待核说明。可检索两种语言。筛选依据为分析时选择的首条出处。

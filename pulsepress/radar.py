@@ -39,6 +39,10 @@ def matches(c, q="", industry="", category="", source=0, days=0, evidence="", or
         filters.append(analysis["coverage"]["primary"][0].as_string().is_not(None))
     elif evidence == "多方报道":
         filters.append(analysis["coverage"]["owners"][1].as_string().is_not(None))
+    elif evidence == "双语待核":
+        filters.append(analysis["edition_review"].as_boolean().is_(True))
+    elif evidence == "中英对照":
+        filters.append(analysis["bilingual"].as_boolean().is_(True))
     elif evidence == "仅线索":
         filters.append(analysis["coverage"]["owners"][0].as_string().is_(None))
     elif evidence == "多条记录":
@@ -63,6 +67,8 @@ def matches(c, q="", industry="", category="", source=0, days=0, evidence="", or
                             o.owner,
                             o.details["listed_source"].as_string(),
                             o.details["title_zh"].as_string(),
+                            o.details["parallel"]["title"].as_string(),
+                            o.details["parallel_warning"]["title"].as_string(),
                             o.details["byline"].as_string(),
                             o.details["doi"].as_string(),
                             d.sources.c.name,
@@ -103,17 +109,20 @@ def matches(c, q="", industry="", category="", source=0, days=0, evidence="", or
     if results:
         urls = [r["analysis"].get("origin") for r in results]
         for row in c.execute(
-            sa.select(o.url, o.summary, o.details, o.source).where(o.url.in_(urls))
+            sa.select(o.id, o.url, o.summary, o.details, o.source).where(o.url.in_(urls)).order_by(o.id)
         ).mappings():
-            summaries[row["url"]] = row
+            summaries[row["id"]] = row
+            summaries.setdefault(row["url"], row)
     for item in results:
         info = item.pop("analysis")
-        original = summaries.get(info.get("origin"), {})
+        original = summaries.get(info.get("observation") or info.get("origin"), {})
         detail = original.get("details") or {}
         item.update(
             summary=original.get("summary", ""),
             listed=detail.get("listed_source"),
             title_zh=detail.get("title_zh"),
+            parallel=detail.get("parallel"),
+            parallel_warning=detail.get("parallel_warning"),
             **{
                 k: info.get(k)
                 for k in (

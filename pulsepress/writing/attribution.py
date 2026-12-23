@@ -37,6 +37,9 @@ def topic_label(ref, short=False):
         return f"{name} 的公开项目里可以找到 {title}"
     if channel in ("预印本", "会议论文", "期刊论文"):
         return when + f"{name} 收录了一项研究"
+    if ref.get("time_label") == "项目标注日期":
+        project = name.partition(" · ")[0]
+        return f"{project} 的项目说明里有一条更新"
     if channel == "机构声明":
         return when + f"{name} 刊登了一篇文章"
     if channel in ("媒体报道", "作者评论"):
@@ -61,6 +64,8 @@ def news(ref, signal, short=False):
             return f"{label}。条目介绍{term}。"
         return f"{label}。题名或摘要{term}。"
     title = plain(ref.get("title"), 36 if short else 64)
+    if ref.get("time_label") == "项目标注日期":
+        return f"{label}，写的是「{title}」。"
     if ref.get("channel") in ("会议论文", "期刊论文", "预印本", "机构声明", "官方教程"):
         return f"{label}，题名是《{title}》。"
     return label + "。"

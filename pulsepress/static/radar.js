@@ -42,7 +42,7 @@ function filterTools() {
  <div class="actions narrow">${optionsFor("industry", "行业", [["", "全部行业"], ...S.industries.map((s) => s.name)], f.industry)}
  ${optionsFor("category", "类别", [["", "全部类别"], ...types], f.category)}
  ${optionsFor("origin", "来源", [[0, "全部来源"], ...S.sources.map((s) => [s.id, s.name])], f.source)}
- ${optionsFor("signal", "证据", [["", "全部证据"], "有原始出处", "有互动", "多条记录", "多方报道", "仅线索"], f.evidence)}
+ ${optionsFor("signal", "证据", [["", "全部证据"], "有原始出处", "有互动", "中英对照", "双语待核", "多条记录", "多方报道", "仅线索"], f.evidence)}
  ${optionsFor(
    "duration",
    "日期",
@@ -73,6 +73,17 @@ function radarPage() {
     (radarTab === "事件" ? panel("", filterTools()) + `<div id="results">${radarRows()}</div>` : sourceManager())
   );
 }
+function languagePair(r, summary = false) {
+  const pair = r.parallel || r.parallel_warning;
+  if (!pair) return "";
+  const label = pair.warning ? tag("双语待核", "orange") : tag("中英对照", "blue");
+  return (
+    `<div class="languagePair"><div class="sub">${label}${link(pair.title, pair.url)}</div>` +
+    (pair.warning ? sub(pair.warning) : "") +
+    (!summary ? sub(pair.criteria + " · " + pair.anchors.join("、") + "。属于同源材料，未逐句核译。") : "") +
+    "</div>"
+  );
+}
 function radarRows() {
   const d = radarData;
   if (!d) return panel("", blank("正在读取事件…"));
@@ -90,6 +101,7 @@ function radarRows() {
       return `<article class="item radaritem"><div class="spread"><div class="grow"><div class="sub">${tag(e.category, "blue")}${tag(e.tags[0], "green")}<span>${esc(e.source)}</span>${count > 1 ? tag(count + " 条出处", "purple") : ""}</div>
    ${btn(e.title, "topic:" + e.topic, "title")}</div>${score}</div>
    ${e.title_zh ? sub("索引译名 · " + e.title_zh) : ""}
+   ${languagePair(e, true)}
    ${e.summary !== e.title ? sub(e.summary.slice(0, 200) + (e.summary.length > 200 ? "…" : "")) : ""}
    <div class="sub">${esc(attrs.join(" · "))}${e.origin ? link("来源", e.origin) : ""}${e.attention !== "数据不足" ? tag(e.attention.split(" · ")[0], "orange") : ""}</div></article>`;
     })
@@ -290,6 +302,7 @@ function citationList(refs, note) {
           (r.doi ? sub("DOI · " + r.doi) : "") +
           (r.listed_source ? sub("索引标注来源 · " + r.listed_source) : "") +
           showTarget(r.destination) +
+          languagePair(r) +
           sub(r.excerpt) +
           sub(time + " · 采集 " + longDate(r.created)) +
           sub("归并依据 · " + r.reason) +

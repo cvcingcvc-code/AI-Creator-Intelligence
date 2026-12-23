@@ -1655,3 +1655,12 @@ input[type="file"] {
     align-items: flex-start;
   }
 }
+
+.languagePair {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.languagePair a {
+  white-space: normal;
+  font-size: 13px;
+}

@@ -427,6 +427,26 @@ RESEARCH_VOLUMES = [
 ]
 
 
+@dataclass(frozen=True)
+class Bulletin:
+    repository: str
+    chinese: str
+    owner: str
+    category: str
+
+    @property
+    def index(self):
+        return f"https://github.com/{self.repository}/commits/main/{self.chinese}.atom"
+
+
+BULLETINS = {
+    "MiniCPM · 项目动态": Bulletin("OpenBMB/MiniCPM-o", "README_zh.md", "OpenBMB", "产品"),
+    "DiffSynth · 项目动态": Bulletin("modelscope/DiffSynth-Studio", "README_zh.md", "阿里巴巴", "开源"),
+    "ms-swift · 项目动态": Bulletin("modelscope/ms-swift", "README_CN.md", "阿里巴巴", "开源"),
+    "PaddleOCR · 项目动态": Bulletin("PaddlePaddle/PaddleOCR", "readme/README_cn.md", "百度", "产业"),
+}
+
+
 def build():
     catalog = []
     for name, repo in PROJECTS.items():
@@ -495,6 +515,20 @@ def build():
             )
         )
     catalog.extend(CHANNELS)
+    for name, spec in BULLETINS.items():
+        catalog.append(
+            Source(
+                name,
+                spec.index,
+                "bulletin",
+                spec.owner,
+                spec.category,
+                "机构声明",
+                12,
+                region="国内",
+                project=spec.repository,
+            )
+        )
     for name, path, owner, category in NEWS:
         publisher = (
             "机构声明"

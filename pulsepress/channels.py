@@ -690,6 +690,10 @@ def radar_links(doc, reader):
 
 
 def parse(s: Source, doc, reader: Reader):
+    if s.kind == "bulletin":
+        from editions import bulletins
+
+        return bulletins(s, doc, reader)
     if s.kind == "journal":
         from bulletins import journal
 
