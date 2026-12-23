@@ -147,7 +147,9 @@ class Reader:
         self.guard = None
         self.deadline = time.monotonic() + seconds
 
-    def get(self, url, limit=MAX_BYTES, metadata=None):
+    def get(self, url, limit=MAX_BYTES, metadata=None, *, prefix=0):
+        if prefix and (self.custom or prefix < 1 or prefix > limit):
+            raise ValueError("本次读取不允许部分响应")
         start_host = urlsplit(url).hostname
         for _ in range(4):
             start = time.monotonic()
@@ -216,6 +218,10 @@ class Reader:
                     for chunk in r.iter_bytes(65536):
                         if time.monotonic() > self.deadline:
                             raise ReadError("timeout", "信息源总读取超时")
+                        if prefix and len(buf) + len(chunk) >= prefix:
+                            buf.extend(chunk[: prefix - len(buf)])
+                            attempt["sampled"] = True
+                            break
                         buf.extend(chunk)
                         if len(buf) > limit:
                             raise ReadError("size", f"响应超过 {limit // 1000} KB")
@@ -249,5 +255,5 @@ class Reader:
         raise ReadError("redirect", "重定向次数超过上限")
 
 
-def get_bytes(url, custom=False):
-    return Reader(custom).get(url).content
+def get_bytes(url, custom=False, *, prefix=0):
+    return Reader(custom).get(url, prefix=prefix).content

@@ -151,7 +151,8 @@ def details(c, batch):
             newest=extra.get("newest"),
             retried=recovered,
             attempts=[
-                {k: a[k] for k in ("host", "http", "error", "ms", "retry") if k in a} for a in attempts
+                {k: a[k] for k in ("host", "http", "error", "ms", "retry", "sampled", "bytes") if k in a}
+                for a in attempts
             ],
         )
         attrs["outcome"] = outcome(attrs)

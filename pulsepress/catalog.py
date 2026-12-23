@@ -18,6 +18,7 @@ class Source:
     alternatives: tuple[str, ...] = ()
     ai_only: bool = False
     enabled: bool = True
+    sample_bytes: int = 0
 
 
 # Preserve v0.1 endpoint identities and switches. Multiple projects may share a publisher.
@@ -415,7 +416,11 @@ JOURNALS = {
     },
 }
 
+PAPER_WINDOWS = {"2026.emnlp", "2026.findings", "2026.acl"}
 RESEARCH_VOLUMES = [
+    ("EMNLP · 2026 论文选读", "2026.emnlp", "会议论文"),
+    ("Findings · 2026 论文选读", "2026.findings", "会议论文"),
+    ("ACL · 2026 论文选读", "2026.acl", "会议论文"),
     ("TACL · 2026", "2026.tacl", "期刊论文"),
     ("Computational Linguistics · 2026", "2026.cl", "期刊论文"),
     ("WMT · 2026", "2026.wmt", "会议论文"),
@@ -535,6 +540,7 @@ def build():
                 attribution,
                 14,
                 project=volume,
+                sample_bytes=192 * 1024 if volume in PAPER_WINDOWS else 0,
             )
         )
     catalog.append(

@@ -97,6 +97,7 @@ class Store:
         self.index = Index()
         self.by_url = {}
         self.by_evidence = {}
+        self.features = {}
         self.event_sources = defaultdict(dict)
         self.keys = set()
         self.fingerprints = set()
@@ -141,6 +142,7 @@ class Store:
 
     def _index(self, event, f, when, item, source, url, title_key, fingerprint):
         self.index.add(event, f, when)
+        self.features[item] = f
         self.by_url[url] = (item, event, source)
         self.event_sources[event][source] = item
         self.keys.add(title_key)
@@ -185,6 +187,21 @@ class Store:
             item, event, first_source = self.by_url[url]
             match = Match(event, "url", 1, "相同原始链接")
             if first_source == sid:
+                # Fill identifiers that older adapters omitted. Never replace a known
+                # identity or merge archived events on the strength of a new field.
+                old = self.features[item]
+                if (
+                    spec.kind == "acl"
+                    and f["identity"].startswith("doi:")
+                    and not old["identity"]
+                    and old["text_key"] == f["text_key"]
+                    and f["identity"] not in self.index.by_id
+                ):
+                    self.c.execute(
+                        d.features.update().where(d.features.c.item == item).values(identity=f["identity"])
+                    )
+                    old["identity"] = f["identity"]
+                    self.index.by_id[f["identity"]] = event
                 if heat is not None:
                     d.edit(self.c, d.raw, item, heat=heat)
         else:

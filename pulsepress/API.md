@@ -9,8 +9,8 @@
 | POST /api/models/{role}/probe | slot、model，仅读取所选目录，不请求生成，返回匹配项和脱敏状态 |
 | POST /api/models/{role}/select | slot 取 primary、alternate 或 disabled，前两项需传允许的 model |
 | POST /api/models/{role}/trial | 仅本机 TEXT 或 REVIEW，固定测试问题，最多 180 输出 Token |
-| GET /api/topic/{tid} | 事件、八维分、知识卡、历史进展 parent、可对照的历史稿件 related、选题依据 event.analysis.selection、逐条出处 citations（如有则含 byline 与 doi）和研究笔记 |
-| GET /api/radar | 全库分页检索，支持 q、industry、category、source、days、evidence、order、page。每页 20 个事件，按资料时间、入库或评分排序。q 可查标题、摘要、byline 署名和 DOI。 |
+| GET /api/topic/{tid} | 事件、八维分、知识卡、历史进展 parent、可对照的历史稿件 related、选题依据 event.analysis.selection、逐条出处 citations（如有则含 byline、doi 与抽样范围 scope）和研究笔记 |
+| GET /api/radar | 全库分页检索，支持 q、industry、category、source、days、evidence、order、page。每页 20 个事件，按资料时间、入库或评分排序。q 可查标题、摘要、byline 署名、DOI 和完整 DOI 链接。 |
 | GET /api/source/{sid}/checks | 最近 12 次诊断、主地址错误、请求路径、公开样本和限流时间 |
 | GET /api/source/{sid}/leads | 最多 10 条二次目录中标记的相关线索，原文可用性另行确认 |
 | POST /api/source/{sid}/check | 复测一个已启用的公开来源并更新分析，遵守上游限流，拒绝付费搜索 |

@@ -157,3 +157,94 @@ Use [paper](https://arxiv.org/pdf/2510.12345.pdf),
         self.assertEqual(entries[0].meta["version"], "v1")
         self.assertIsNone(entries[0].published)
         self.assertTrue(row["_report"]["fallback"])
+
+    def test_window_keeps_only_fully_closed_papers(self):
+        spec = source("ACL · 2026 论文选读")
+        xml = self.paper.replace("2026.tacl", "2026.acl").replace("10.8765/", "10.8765/v1/")
+        half = (
+            xml.split("</paper>")[0]
+            + '</paper><paper id="3"><title>Ignore partial title</title><abstract>no end'
+        )
+        data = half.encode().ljust(spec.sample_bytes - 1, b" ") + b"\xe6"
+        first = list(channels.parse(spec, Document(data, spec.url, 200, {}), Reader()))
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first[0].meta["doi"], "10.8765/v1/2026.a11")
+        self.assertIn("192 KiB", first[0].meta["scope"])
+        with self.assertRaises(ReadError):
+            list(channels.parse(spec, doc(spec.url, half), Reader()))
+        with self.assertRaises(ReadError):
+            list(
+                channels.parse(
+                    spec, doc(spec.url, half.split("</paper>")[0].ljust(spec.sample_bytes)), Reader()
+                )
+            )
+        body = (
+            xml.split("<paper id=")[0]
+            + "".join(f'<paper id="{i}"><title>sample {i}</title></paper>' for i in range(1, 65))
+            + "</volume></collection>"
+        )
+        entries = list(channels.parse(spec, doc(spec.url, body), Reader()))
+        self.assertEqual([v.title for v in entries], [f"sample {i}" for i in range(1, 13)])
+        read = Mock(return_value=data)
+        status, ok = evidence.acl_record(
+            dict(name=spec.name, url=first[0].url, title=first[0].title, doi=first[0].meta["doi"]), read
+        )
+        self.assertTrue(ok, status)
+        read.assert_called_once_with(spec.url, prefix=192 * 1024)
+
+    def test_stream_stops_at_registered_prefix_and_keeps_other_limits(self):
+        spec = source("ACL · 2026 论文选读")
+
+        def chunks(_):
+            for _ in range(3):
+                yield b"a" * 65536
+            raise AssertionError("unexpected full download")
+
+        with patch("webread.httpx.stream") as stream:
+            response = stream.return_value.__enter__.return_value
+            response.status_code = 200
+            response.headers = {}
+            response.iter_bytes.side_effect = chunks
+            reader = Reader()
+            result = reader.get(spec.url, prefix=spec.sample_bytes)
+            self.assertEqual(len(result.content), spec.sample_bytes)
+            self.assertTrue(reader.attempts[-1]["sampled"])
+            with self.assertRaises(ReadError):
+                Reader().get(spec.url, limit=4096)
+            with self.assertRaises(ValueError):
+                Reader(True).get(spec.url, prefix=spec.sample_bytes)
+            with self.assertRaises(ValueError):
+                Reader().get(spec.url, limit=4096, prefix=spec.sample_bytes)
+
+    def test_legacy_record_gains_doi_without_new_event_or_data_loss(self):
+        name = "TACL · 2026"
+        spec = source(name)
+        self.use(name)
+        xml = self.paper.replace("10.8765/", "10.8765/v1/")
+        signed = doc(spec.url, xml)
+        self.assertTrue(list(channels.parse(spec, signed, Reader())))
+        without = doc(spec.url, xml.replace("<doi>10.8765/v1/2026.a11</doi>", ""))
+        with patch("webread.Reader.get", return_value=without):
+            collector.collect()
+        with d.engine.begin() as c:
+            self.assertEqual(d.one(c, d.features, item=1)["identity"], "")
+            d.edit(
+                c,
+                d.source_checks,
+                1,
+                details={"cache": {"url": spec.url, "etag": "old"}, "policy": collector.digest("")},
+            )
+        with patch("webread.Reader.get", return_value=signed) as get:
+            collector.collect()
+        self.assertIsNone(get.call_args.kwargs["metadata"])
+        editorial.analyze()
+        with d.engine.connect() as c:
+            self.assertEqual(len(d.rows(c, d.raw)), 1)
+            self.assertEqual(len(d.rows(c, d.events)), 1)
+            self.assertEqual(d.one(c, d.features, item=1)["identity"], "doi:10.8765/v1/2026.a11")
+            self.assertEqual(radar.matches(c, "https://doi.org/10.8765/v1/2026.a11")["total"], 1)
+        changed = doc(spec.url, xml.replace("10.8765/v1/2026.a11", "10.8765/v1/2026.other"))
+        with patch("webread.Reader.get", return_value=changed):
+            collector.collect()
+        with d.engine.connect() as c:
+            self.assertEqual(d.one(c, d.features, item=1)["identity"], "doi:10.8765/v1/2026.a11")

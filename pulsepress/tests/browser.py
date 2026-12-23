@@ -137,6 +137,19 @@ def radar_checks(page, click, state):
         page.locator("dialog").get_by_text("来源与核验", exact=True).first.scroll_into_view_if_needed()
         page.screenshot(path=ART / "paper-evidence.png")
         click("close")
+    sampled = next(s for s in state["sources"] if s["name"] == "ACL · 2026 论文选读")
+    if sampled["count"]:
+        page.locator("#origin").select_option(str(sampled["id"]))
+        item = read("radar?" + urlencode({"category": "论文", "source": sampled["id"]}))["items"][0]
+        expect(page.locator("#results")).to_contain_text(item["title"])
+        click("topic:" + str(item["topic"]))
+        expect(page.locator("dialog")).to_contain_text("抽样范围")
+        expect(page.locator("dialog")).to_contain_text("192 KiB")
+        clicks = read("topic/" + str(item["topic"]))["citations"]
+        ref = next(r for r in clicks if r["name"] == sampled["name"])
+        if ref.get("doi"):
+            assert read("radar?" + urlencode({"q": "https://doi.org/" + ref["doi"]}))["total"] > 0
+        click("close")
     click("radarReset")
     page.locator("#query").fill("Claude Code")
     click("search")

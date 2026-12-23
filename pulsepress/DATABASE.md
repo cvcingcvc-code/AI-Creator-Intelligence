@@ -43,3 +43,5 @@
 迁移 010 新增 collection_batches。以唯一 batch 关联 source_checks，保存范围、任务 ID、起止时间和汇总。旧检测按 batch 分组，保留末次记录的时间。缺少起始时间与任务 ID 时存空值，只按单源和多源区分。迁移可重复启动。
 
 item_observations.details 里的 byline、doi 分别保存公开署名（论文最多前五位并标注省略）和数字对象标识符。无明确发布时间时，目录日期在 time_hint，含义见 time_label。增加内置订阅只追加未出现过的地址，已有启停设置不变。
+
+首次补录论文 DOI 时，对 item_features 只填充空标识。原始链接、首次来源和规范化题名必须对应同一条已存记录，且新标识尚未被其他记录占用。保留原有 raw_items、events、成稿及版本关联。

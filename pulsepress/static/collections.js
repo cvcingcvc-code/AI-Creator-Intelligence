@@ -85,7 +85,7 @@ function batchRows() {
         const log = r.attempts
           .map(
             (x) =>
-              `<li>${esc(x.host)} · ${esc(x.http || "未连接")} · ${x.ms ?? 0} ms ${esc(x.error || "")} ${x.retry ? " · 将重试一次" : ""}</li>`,
+              `<li>${esc(x.host)} · ${esc(x.http || "未连接")} · ${x.ms ?? 0} ms ${esc(x.error || "")} ${x.retry ? " · 将重试一次" : ""}${x.sampled ? " · 抽样读取 " + Math.ceil(x.bytes / 1024) + " KiB" : ""}</li>`,
           )
           .join("");
         return `<details class="batchSource item"><summary><span>${esc(r.name)}</span><span class="badges">

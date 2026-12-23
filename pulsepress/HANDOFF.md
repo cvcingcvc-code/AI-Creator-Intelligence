@@ -42,4 +42,4 @@
 
 ### 复查论文与机构消息
 
-用 `.venv/bin/python tests/publications.py` 在临时库独立复查，按登记的每个栏目抽核一条。注意 ACL 年卷要按正式会议信息滚动添加。Cloudflare 5 个栏目共用一个发布主体。Smol.AI 归入间接线索。论文的卷库收录时间不代表发表时间，研究界面要写明同源。过大的 ACL 文件还需分段读取。
+用 `.venv/bin/python tests/publications.py` 在临时库独立复查，按登记的每个栏目抽核一条。注意 ACL 年卷要按正式会议信息滚动添加。Cloudflare 5 个栏目共用一个发布主体。Smol.AI 归入间接线索。论文的卷库收录时间不代表发表时间，研究界面要写明同源。对 catalog.PAPER_WINDOWS 中的大型卷只处理前 192 KiB 的完整记录。需要全年覆盖时另行设计增量策略。2026 卷号不可硬套下一年。PULSE_DATA 路径外的源代码和实际库分开备份。

@@ -22,7 +22,7 @@ python3.12 -m venv .venv
 
 用 `.venv/bin/python verify_sources.py --repeat 2` 从独立空库重测所有启用的内置信息源。追加 `--markdown test-results/probe.md` 可写本地报告，请先创建 test-results 目录。该命令不读取日常稿件，不调用付费接口。历史实测见 [逐个来源的结果与样本](SOURCE_REPORT.md)。
 
-论文可按作者或 DOI 检索。「研究原文」会在支持的论文卷中对照编号、题名、署名和 DOI。vLLM 技术博客和 Cloudflare 的 AI 栏目核对实际源文件，日报只核对目录线索。运行 `.venv/bin/python tests/publications.py` 可在单独的空库对每个栏目抽查一条。
+论文可按作者、DOI 编号或链接检索。「论文选读」是限量样本，每个大型目录最多 12 条。「研究原文」会在支持的论文卷中对照编号、题名、署名和 DOI。vLLM 技术博客和 Cloudflare 的 AI 栏目核对实际源文件，日报只核对目录线索。运行 `.venv/bin/python tests/publications.py` 可在单独的空库对每个栏目抽查一条。
 
 ### 从情报到双平台文稿
 

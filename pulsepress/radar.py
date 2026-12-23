@@ -44,6 +44,10 @@ def matches(c, q="", industry="", category="", source=0, days=0, evidence="", or
     elif evidence == "多条记录":
         filters.append(analysis["coverage"]["observations"].as_integer() >= 2)
     text = q.strip().casefold()
+    for prefix in ("https://doi.org/", "https://dx.doi.org/", "http://doi.org/", "doi:", "doi："):
+        if text.startswith(prefix) and text[len(prefix) :].lstrip().startswith("10."):
+            text = text[len(prefix) :].strip()
+            break
     if text or source:
         where = []
         if source:

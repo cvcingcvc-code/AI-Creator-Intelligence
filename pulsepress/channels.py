@@ -562,15 +562,30 @@ def daily_index(s, doc, reader):
                 return
 
 
-def proceedings(doc, *, target=None, expected=None):
+def proceedings(doc, *, target=None, expected=None, sample_bytes=0):
     from xml.etree import ElementTree
 
-    if re.search(rb"<!DOCTYPE|<!ENTITY", doc.content, re.I):
+    if b"\x00" in doc.content or re.search(rb"<!DOCTYPE|<!ENTITY", doc.content, re.I):
         raise ReadError("parse", "会议文件含不支持的 XML 声明")
+    # A few explicitly registered proceedings exceed the normal document size. Consume
+    # complete paper end events from the bounded prefix. Never complete a broken record.
+    partial = bool(sample_bytes and len(doc.content) == sample_bytes)
+    complete = set()
+    tree = None
     try:
-        tree = ElementTree.fromstring(doc.content)
-    except ElementTree.ParseError as err:
+        parser = ElementTree.XMLPullParser(["start", "end"])
+        parser.feed(doc.content)
+        if not partial:
+            parser.close()
+        for event, node in parser.read_events():
+            if tree is None and event == "start":
+                tree = node
+            elif event == "end" and node.tag == "paper":
+                complete.add(node)
+    except (ElementTree.ParseError, ValueError, LookupError) as err:
         raise ReadError("parse", "论文目录 XML 格式错误") from err
+    if tree is None or not complete:
+        raise ReadError("parse", "未读取到完整的论文记录")
     if tree.tag != "collection" or not re.fullmatch(r"\d{4}\.[a-z]+", tree.get("id", "")):
         raise ReadError("parse", "无法核对会议标识")
     if expected and tree.get("id") != expected:
@@ -583,8 +598,8 @@ def proceedings(doc, *, target=None, expected=None):
     for volume in volumes:
         if not re.fullmatch(r"[\w-]+", volume.get("id", "")):
             continue
-        papers = volume.findall("paper")
-        if target is None:
+        papers = [el for el in volume.findall("paper") if el in complete]
+        if target is None and not sample_bytes:
             if volume.get("type") == "journal":
                 papers = papers[::-1]
             elif tree.get("id") == "2026.aacl":
@@ -597,7 +612,7 @@ def proceedings(doc, *, target=None, expected=None):
             doc_id = f"{tree.get('id')}-{volume.get('id')}.{paper.get('id')}"
             if target and target != doc_id:
                 continue
-            doi = paper.findtext("doi") or ""
+            doi = (paper.findtext("doi") or "").strip()
             title = clean("".join(paper.find("title").itertext()))
             abstract = (
                 clean("".join(paper.find("abstract").itertext()))
@@ -622,7 +637,9 @@ def proceedings(doc, *, target=None, expected=None):
                 time_hint=date_of(paper.get("ingest-date")) or date_of(volume.get("ingest-date")),
                 time_label="论文库收录日期" if volume.get("type") == "journal" else "会议库收录日期",
             )
-            if re.fullmatch(r"10\.\d+/[\w.-]+", doi):
+            if sample_bytes:
+                meta.update(scope=f"目录开头 {sample_bytes // 1024} KiB 内的前 12 条完整论文记录")
+            if re.fullmatch(r"10\.\d{4,9}/(?:[\w-][\w.-]*/){0,3}[\w-][\w.-]*", doi):
                 meta.update(doi=doi, citations=["https://doi.org/" + doi])
             yield Entry(title, "https://aclanthology.org/" + doc_id, None, abstract, meta=meta)
             total += 1
@@ -678,7 +695,7 @@ def parse(s: Source, doc, reader: Reader):
 
         return journal(s, doc, reader)
     if s.kind == "acl":
-        return proceedings(doc, expected=s.project or "2026.aacl")
+        return proceedings(doc, expected=s.project or "2026.aacl", sample_bytes=s.sample_bytes)
     if s.kind == "daily_index":
         return daily_index(s, doc, reader)
     if s.kind == "github" and urlsplit(doc.url).hostname == "api.github.com":

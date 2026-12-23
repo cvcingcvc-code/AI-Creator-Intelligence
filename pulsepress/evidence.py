@@ -82,6 +82,7 @@ def references(c, event_id=None):
                 citations=m.get("citations", []),
                 title_zh=m.get("title_zh"),
                 byline=m.get("byline"),
+                scope=m.get("scope"),
                 doi=m.get("doi"),
                 status="已取得订阅元数据" if claim in ORIGINAL else "仅有线索，尚未核对原文",
                 route=m.get("route", "原采集渠道"),
@@ -245,8 +246,9 @@ def acl_record(ref, read):
     ):
         return "论文条目与订阅卷号不符", False
     key = ref["url"].rsplit("/", 1)[-1]
-    doc = Document(read(spec.url), spec.url, 200, {})
-    entry = next(channels.proceedings(doc, target=key, expected=volume), None)
+    raw = read(spec.url, prefix=spec.sample_bytes) if spec.sample_bytes else read(spec.url)
+    doc = Document(raw, spec.url, 200, {})
+    entry = next(channels.proceedings(doc, target=key, expected=volume, sample_bytes=spec.sample_bytes), None)
     if not entry or text_key(entry.title) != text_key(ref["title"]):
         return "官方论文目录未匹配到原题名", False
     matched = ["编号", "题名"]
@@ -408,6 +410,7 @@ def study(refs, analysis, read):
                     "listed_source",
                     "byline",
                     "doi",
+                    "scope",
                     "version",
                     "reason",
                     "route",

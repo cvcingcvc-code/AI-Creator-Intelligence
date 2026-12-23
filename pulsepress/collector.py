@@ -123,10 +123,13 @@ def web_search(url):
         yield clean(row["title"]), row["url"], None, clean(row.get("description")), None
 
 
-def primary_read(reader, url, cache):
+def primary_read(reader, spec, cache):
     """Allow one bounded retry of transient transport failures on the first document only."""
+    options = {"metadata": cache}
+    if spec.sample_bytes:
+        options["prefix"] = spec.sample_bytes
     try:
-        return reader.get(url, metadata=cache)
+        return reader.get(spec.url, **options)
     except ReadError as error:
         entry = reader.attempts[-1] if reader.attempts else {}
         if (
@@ -137,7 +140,7 @@ def primary_read(reader, url, cache):
             raise
         entry["retry"] = True
         time.sleep(0.6)
-        return reader.get(url, metadata=cache)
+        return reader.get(spec.url, **options)
 
 
 def fetch(source):
@@ -170,11 +173,16 @@ def fetch(source):
         )
         return [], "上游限流，等待服务方指定的重试时间" if blocked else "等待上游指定的重试时间"
     cache = previous.get("cache")
+    if spec.kind == "acl":
+        # Reprocess older cached XML once to capture authors, DOI paths and record-level dates.
+        report["parser"] = "acl-2"
+        if report["parser"] != previous.get("parser"):
+            cache = None
     for i, url in enumerate((spec.url, *spec.alternatives)):
         route = "主地址" if i == 0 else "官方备用渠道"
         report.update(route=route, fallback=bool(i))
         try:
-            doc = reader.get(url, metadata=cache) if i else primary_read(reader, url, cache)
+            doc = reader.get(url, metadata=cache) if i else primary_read(reader, spec, cache)
             report.update(host=urlsplit(doc.url).hostname, http=doc.status)
             if doc.status == 304:
                 report.update(

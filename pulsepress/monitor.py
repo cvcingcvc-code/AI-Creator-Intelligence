@@ -58,6 +58,7 @@ def metadata(c):
                 attribution=spec.attribution,
                 region=spec.region,
                 primary_host=urlsplit(src["url"]).hostname,
+                sample_bytes=spec.sample_bytes,
                 check=public,
             )
         )

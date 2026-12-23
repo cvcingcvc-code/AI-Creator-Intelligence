@@ -199,6 +199,7 @@ async function showCheck(id) {
       "主地址",
       link(s.primary_host, s.url) +
         sub(s.owner + " · " + s.category + " · " + s.attribution) +
+        (s.sample_bytes ? sub("只读取目录开头 " + s.sample_bytes / 1024 + " KiB，最多采集 12 条完整记录。") : "") +
         sub((s.error || s.status) + (c.retry_after ? " · 可重试时间 " + c.retry_after : "")) +
         actions,
       tag(s.status, healthTone(s.status)),
@@ -252,6 +253,7 @@ function citationList(refs, note) {
       return row(
         `<div class="sub">${tag(r.channel, r.original ? "green" : "blue")}${esc(r.name)} · ${esc(r.owner)}</div>` +
           link(r.title, r.url) +
+          (r.scope ? sub("抽样范围 · " + r.scope) : "") +
           (r.byline ? sub("署名 · " + r.byline) : "") +
           (r.doi ? sub("DOI · " + r.doi) : "") +
           (r.listed_source ? sub("索引标注来源 · " + r.listed_source) : "") +
