@@ -133,6 +133,7 @@ DEFAULT = dict(
     region="全球",
     watermark="小北的AI实验室",
     prompt="像朋友聊天，用具体生活场景讲清技术，不虚构经历。",
+    writing_mode="自动",
     tokens=0,
     budget=0.0,
 )
@@ -191,3 +192,13 @@ call_details = table(
 )
 sa.Index("ix_model_checks_endpoint", model_checks.c.signature, model_checks.c.id)
 sa.Index("ix_model_calls_endpoint", call_details.c.signature, call_details.c.id)
+
+# Outbound work is at most once per automatic operation, including across worker restarts.
+model_requests = table("model_requests", "key usage:@model_usage", "key", "usage")
+origins = table(
+    "article_origins",
+    "article:@articles rev:i method recipe context:j note:j checks:j usage:@model_usage",
+    "article rev",
+)
+review_runs = table("review_runs", "article:@articles rev:i checks:j result:j usage:@model_usage")
+sa.Index("ix_review_runs_revision", review_runs.c.article, review_runs.c.rev, review_runs.c.id)

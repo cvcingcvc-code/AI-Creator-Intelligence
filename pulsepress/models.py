@@ -13,6 +13,7 @@ from PIL import Image
 
 import db as d
 import providers
+from correlate import digest
 from webread import TLS
 
 reserve_lock = threading.Lock()
@@ -48,6 +49,7 @@ def prepare(ep, text, limit, instruction):
         "model": ep.model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
         arg: limit,
+        **({"temperature": 0.3} if ep.local and "qwen3" in ep.model.casefold() else {}),
     }
 
 
@@ -103,18 +105,33 @@ def _send(ep, path, payload):
         return providers.response_json(response, 17_000_000 if ep.role == "IMAGE" else 2_000_000, deadline)
 
 
-def call(role, text, limit=0, instruction="", *, expected=None):
+def call(role, text, limit=0, instruction="", *, expected=None, trace=None, operation=None):
     """A request must obtain its own committed reservation before any content leaves the server."""
+    trace = trace if trace is not None else {}
+    trace.update(role=role, state="未请求")
+
+    def blocked(reason):
+        trace.update(reason=reason)
+        return None
+
     with reserve_lock, d.engine.begin() as c:
         ep = providers.selection(c, role)
-        if ep is None or ep.block() or (expected is not None and expected != ep.signature):
-            return None
+        if ep is None:
+            return blocked("角色已停用或服务地址已改变")
+        if not ep.configured:
+            return blocked("未配置" + providers.LABELS[role] + "模型")
+        if expected is not None and expected != ep.signature:
+            return blocked("模型配置已变化，本次未发送")
         if role in ("TEXT", "REVIEW") and not 1 <= limit <= 8000:
-            return None
+            return blocked("输出上限无效")
+        trace.update(model=ep.model, provider=ep.provider)
         cfg = d.config(c)
         usage = providers.daily(c)
-        if providers.reason(c, ep, cfg, usage):
-            return None
+        if message := providers.reason(c, ep, cfg, usage):
+            return blocked(message)
+        key = digest(role + "|" + operation) if operation else None
+        if key and d.one(c, d.model_requests, key=key):
+            return blocked("本次任务已请求过模型，避免重复计费")
         path, payload = prepare(ep, text, limit, instruction)
         estimate = (
             len(((SYSTEM + instruction if role in ("TEXT", "REVIEW") else "") + text).encode()) + limit + 128
@@ -123,8 +140,11 @@ def call(role, text, limit=0, instruction="", *, expected=None):
         if (not ep.local and usage["cost"] + price > cfg["budget"]) or usage["tokens"] + estimate > cfg[
             "tokens"
         ]:
-            return None
+            return blocked("预估用量超过当日剩余额度")
         rid = d.add(c, d.usage, role=role, model=ep.model, tokens=estimate, cost=price, status="已预留")
+        if key:
+            d.add(c, d.model_requests, key=key, usage=rid)
+        trace.update(usage=rid, state="预留")
         detail = d.add(
             c,
             d.call_details,
@@ -159,10 +179,12 @@ def call(role, text, limit=0, instruction="", *, expected=None):
                 outcome="success",
                 ms=round((time.monotonic() - start) * 1000),
             )
+        trace.update(state="成功", tokens=total, cost=cost, estimated=actual is None)
         return result
     except Exception as exc:
         # Never persist provider error text, response bodies, prompt excerpts or authorization headers.
         reason = providers.failure(exc)
+        trace.update(state="失败", reason=reason)
         with d.engine.begin() as c:
             d.edit(c, d.usage, rid, status="降级 · " + reason + " · 保留预算")
             d.edit(
@@ -174,22 +196,6 @@ def call(role, text, limit=0, instruction="", *, expected=None):
                 ms=round((time.monotonic() - start) * 1000),
             )
         return None
-
-
-def improve(note, fields, platform):
-    with d.engine.connect() as c:
-        cfg = d.config(c)
-        prefs = [s["prefs"] for s in d.rows(c, d.styles, order=d.styles.c.id.desc(), limit=3)]
-    bounds = (800, 1600) if platform == "微信" else (300, 700)
-    text = call(
-        "TEXT",
-        str(note["evidence"]) + "\n" + fields["body"],
-        2600,
-        f"为{platform}重写正文，控制在 {bounds[0]} 至 {bounds[1]} 字。保留关键细节、具体案例、边界与互动，包含 #AI知识。仅输出正文。风格：{cfg['prompt']}。偏好：{prefs}",
-    )
-    if text and bounds[0] <= len(text) <= bounds[1] and "#AI知识" in text:
-        fields["body"] = text
-    return fields
 
 
 def background(vid):

@@ -29,6 +29,7 @@ import providers
 import radar
 import visuals
 import wechat
+from writing import production
 
 
 @asynccontextmanager
@@ -298,7 +299,8 @@ def article(aid: int):
             assets=d.rows(c, d.assets, d.assets.c.article == aid, d.assets.c.position),
             versions=d.rows(c, d.versions, d.versions.c.article == aid, d.versions.c.rev.desc(), 50),
             html=exports.html(c, a),
-            note=d.one(c, d.notes, topic=a["topic"]),
+            note=production.sources(c, a),
+            **production.summary(c, a),
         )
 
 
@@ -388,7 +390,7 @@ class Decision(BaseModel):
 def decide(aid: int, data: Decision):
     action = data.action
     if action == "审核":
-        return {"message": ed.review(aid)}
+        return {"message": ed.review(aid, automatic=False, expected=data.rev)}
     with d.engine.begin() as c:
         a = require(c, d.articles, aid)
         if a["state"] == "已发布" or a["rev"] != data.rev:
@@ -458,7 +460,7 @@ def decide(aid: int, data: Decision):
         d.edit(c, d.articles, aid, state=state, updated=d.now())
         d.put(c, d.drafts, dict(article=aid), rev=a["rev"], status=state, updated=d.now())
     if action == "核验":
-        ed.review(aid)
+        ed.review(aid, reuse=True, expected=data.rev)
     return {"message": "已更新 · " + state}
 
 
@@ -513,6 +515,7 @@ class Config(BaseModel):
     region: Literal["全球", "国内", "海外"]
     watermark: str = Field(max_length=30)
     prompt: str = Field(max_length=2000)
+    writing_mode: Literal["自动", "开头润色", "全文改写", "本地专题"] = "自动"
     tokens: int = Field(ge=0, le=1000000)
     budget: float = Field(ge=0, le=10000)
 

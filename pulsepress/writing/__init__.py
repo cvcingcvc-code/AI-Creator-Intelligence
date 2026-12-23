@@ -130,7 +130,7 @@ def choices(ref):
     """Prefer a literal phrase in the title, then the abstract, then the project's domain."""
     name = ref.get("name", "")
     title = ref.get("title", "")
-    abstract = ref.get("excerpt", "")
+    abstract = ref.get("excerpt") or ""
     scored = []
     for lesson, rx, phrase in dictionary():
         for field, position, txt in [("题名", 0, title), ("摘要", 1, abstract)]:

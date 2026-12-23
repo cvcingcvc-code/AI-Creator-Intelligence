@@ -9,7 +9,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from browser import ART, PY, ROOT, URL, port, read
+from browser import ART, PY, ROOT, URL, port, read, wait_for_run
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -73,10 +73,65 @@ def check_browser(b, model):
     ctx.close()
 
 
+def author(b, model):
+    ctx = b.new_context(viewport=dict(width=1360, height=980))
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda e: errors.append(e.text) if e.type == "error" else None)
+    page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
+    page.on("requestfailed", lambda r: errors.append(r.failure) if r.failure != "net::ERR_ABORTED" else None)
+    page.goto(URL)
+
+    def click(code):
+        page.locator(f'[data-do="{code}"]').first.click()
+
+    click("go:13")
+    page.fill("#tokens", "100000")
+    page.fill("#limits", "10,4,2,1,1")
+    page.select_option("#writing_mode", "自动")
+    with page.expect_response("**/api/config"):
+        click("config")
+    expect(page.locator("#modelSection")).to_contain_text("可请求")
+    click("go:0")
+    click("run:今日工作流")
+    wait_for_run("今日工作流")
+    state = read()
+    assert len(state["articles"]) == 2
+    page.reload(wait_until="networkidle")
+    click("go:8")
+    for a in state["articles"]:
+        aid = a["id"]
+        article = read(f"article/{aid}")
+        origin = article["generation"]
+        assert origin["context"]["fact"] in a["body"] and a["fact_check"] == "待核验"
+        assert article["review"]["result"]["model"] == model
+        assert origin["checks"]["call"]["model"] == model
+        click(f"edit:{aid}")
+        page.locator("#originCard > summary").click()
+        expect(page.locator("#originCard")).to_contain_text(model)
+        expect(page.locator(".reviewmeta")).to_contain_text(model)
+        expect(page.locator("#originCard")).to_contain_text(origin["method"])
+        page.screenshot(path=ART / f"author-{aid}.png")
+        print(a["platform"], origin["method"], origin["checks"], article["review"]["result"], flush=True)
+        click("close")
+    click("run:批量审核")
+    wait_for_run("批量审核")
+    summary = read("models")["usage"]
+    assert summary["requests"] == 6 and summary["cost"] == 0 and summary["tokens"] > 0
+    assert not read()["distribution_jobs"] and not read()["publish_records"]
+    assert not errors, errors
+    print("real local author, review, repeat, manual boundary PASS", summary)
+    ctx.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:11434/v1")
     parser.add_argument("--model", required=True)
+    parser.add_argument(
+        "--author", action="store_true", help="增加真实采集与两篇自动创作，全程仅访问本机模型"
+    )
     args = parser.parse_args()
     parsed = urlsplit(args.url)
     if (
@@ -121,6 +176,8 @@ def main():
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(executable_path=shutil.which("chromium") or None)
                 check_browser(browser, args.model)
+                if args.author:
+                    author(browser, args.model)
                 browser.close()
         finally:
             p.terminate()

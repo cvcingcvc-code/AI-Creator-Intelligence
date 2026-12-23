@@ -37,3 +37,5 @@
 例子 `GET /api/radar?category=论文&days=30&order=评分&page=1`。检索条件「有互动」要求真实指标，「多条记录」包含同源与译文，「多方报道」只表示有多个来源主体。真实的事实确认仍由用户负责。
 
 角色路径使用大写 TEXT、REVIEW、IMAGE、EMBED。型号、供应商和地址由服务端环境限定。选择主组、备用组或关闭角色均为持久设置。详见[模型连接指南](MODEL_GUIDE.md)。
+
+配置中的 writing_mode 支持 自动、开头润色、全文改写、本地专题。GET /api/article/{aid} 的 generation 返回初稿的方式、依据和采用记录，note 返回对应来源快照，review 是当前版本最近审核记录。旧稿可无 generation。模型请求成功不等于候选稿被采用。

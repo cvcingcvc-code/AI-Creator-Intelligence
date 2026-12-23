@@ -4,11 +4,10 @@ import re
 
 import db as d
 import evidence
-import models
 import scoring
 import writing
 from webread import get_bytes
-from writing import quality
+from writing import production, quality
 
 
 def lesson_for(ref):
@@ -93,32 +92,44 @@ def write(tid, platform):
         research(tid)
         with d.engine.connect() as c:
             note = d.one(c, d.notes, topic=tid)
-    fields = models.improve(note, compose(e, k, note, platform), platform)
+    fields, record = production.generate(tid, e, k, note, platform, compose(e, k, note, platform))
     with d.engine.begin() as c:
         aid = d.add(c, d.articles, topic=tid, platform=platform, rev=0)
-        save(c, aid, **fields)
+        rev = save(c, aid, **fields)
+        d.add(c, d.origins, article=aid, rev=rev, **record)
         d.edit(c, d.topics, tid, stage="已创作")
         return aid
 
 
-def review(aid):
+def review(aid, *, automatic=True, reuse=False, expected=None):
     with d.engine.connect() as c:
         original = d.one(c, d.articles, id=aid)
-        evidence = d.one(c, d.notes, topic=original["topic"])["evidence"]
-    remarks = models.call(
-        "REVIEW",
-        str(evidence) + "\n" + original["body"],
-        750,
-        "独立检查逻辑、事实、引用、原创风险、可读性与平台适配。列出待查事项，绝不替人确认。",
-    )
+        if not original or original["state"] == "已发布":
+            raise ValueError("稿件不存在或已发布")
+        if expected is not None and original["rev"] != expected:
+            raise ValueError("版本已变化，未发送审核")
+        note = production.sources(c, original)
+        if not note:
+            raise ValueError("缺少研究记录")
+        previous = production.summary(c, original)["review"]
+    if reuse:
+        remarks = next((v for k, v, _ in (original["review"] or []) if k == "模型意见"), None)
+        trace = (previous["result"] if previous else {}) | {"reused": True}
+    elif automatic and previous and original["review"]:
+        return f"#{aid} 已有本版审核，未重复调用"
+    else:
+        remarks, trace = production.review_text(original, note, automatic=automatic)
     with d.engine.begin() as c:
         a = d.one(c, d.articles, id=aid)
-        note = d.one(c, d.notes, topic=a["topic"])
         body = a["body"]
         low, high = quality.bounds(a["platform"])
         checks = [
             ("篇幅", f"{len(body)} 字", low <= len(body) <= high),
-            ("资料", note["status"] if note else "缺少来源", a["fact_check"] == "已核验"),
+            (
+                "资料",
+                "已由用户核验本版" if a["fact_check"] == "已核验" else "待用户核对本版资料",
+                a["fact_check"] == "已核验",
+            ),
             ("可读性", "段落最长不超过 230 字", max(map(len, body.splitlines())) <= 230),
             ("逻辑", "有提问和验证步骤", "？" in body and any(w in body for w in ["对照", "核对", "检查"])),
             (
@@ -148,9 +159,23 @@ def review(aid):
             else "暂无同平台历史稿件"
         )
         checks.append(("历史重复", match, closest[0] < 0.2 and repeats < 2))
-        if a["rev"] != original["rev"]:
+        if (
+            a["rev"] != original["rev"]
+            or a["state"] == "已发布"
+            or (not reuse and a["fact_check"] != original["fact_check"])
+        ):
             raise ValueError("审核期间稿件已修改")
         if remarks:
             checks.append(("模型意见", remarks[:800], False))
-        d.edit(c, d.articles, aid, review=checks)
-    return f"#{aid} 规则检查 {sum(bool(ch[2]) for ch in checks)}/{len(checks)}，需人工确认"
+        condition = (
+            (d.articles.c.id == aid)
+            & (d.articles.c.rev == original["rev"])
+            & (d.articles.c.state != "已发布")
+            & (d.articles.c.fact_check == a["fact_check"])
+        )
+        if c.execute(d.articles.update().where(condition).values(review=checks)).rowcount != 1:
+            raise ValueError("审核期间稿件已修改")
+        d.add(
+            c, d.review_runs, article=aid, rev=a["rev"], checks=checks, result=trace, usage=trace.get("usage")
+        )
+    return f"#{aid} 规则检查 {sum(bool(ch[2]) for ch in checks[:7])}/7，需人工确认"

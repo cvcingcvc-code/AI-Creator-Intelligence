@@ -1018,3 +1018,27 @@ input[type="file"] {
 #probeResult {
   margin-top: 10px;
 }
+#originCard {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+  padding: 2px 0 12px;
+}
+.origininfo {
+  margin-top: 12px;
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 16px;
+}
+.origininfo .quote {
+  padding: 10px 12px;
+  border-left: 3px solid var(--blue);
+  background: var(--paper);
+}
+.reviewmeta {
+  margin: 12px 0;
+}
+.reviewtext {
+  line-height: 1.8;
+  white-space: pre-wrap;
+  margin-left: 10px;
+}

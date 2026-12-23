@@ -215,7 +215,7 @@ function settings() {
   )}
  <div><div id="modelSection">${modelSection()}</div>${panel(
    "预算与写作偏好",
-   `<div class="form">${sub("每日用量按北京时间统计。Token 上限为零时只用本地规则。")}${field("每日 Token 上限", "tokens", c.tokens, "number")}${field("每日美元预算", "budget", c.budget, "number")}${field("写作偏好", "prompt", c.prompt, "area")}${btn("保存所有设置", "config", "primary")}</div>`,
+   `<div class="form">${sub("每日用量按北京时间统计。Token 上限为零时只用本地规则。")}${writingSelect(c)}${field("每日 Token 上限", "tokens", c.tokens, "number")}${field("每日美元预算", "budget", c.budget, "number")}${field("写作偏好", "prompt", c.prompt, "area")}${btn("保存所有设置", "config", "primary")}</div>`,
  )}
  ${stylePanel()}${panel("监测偏好", S.keywords.map((k) => btn(k.kind + " · " + k.word + " ×", "remove:" + k.id, "link")).join("") || sub("尚未添加关键词"), btn("新增", "entry", "link"))}
  ${panel("配置历史", S.setting_history.map((h) => row(stamp(h.created), btn("恢复", "rollback:" + h.id, "link"))).join(""))}</div></div>`;
@@ -453,7 +453,8 @@ async function editor(id) {
     "#" + a.id + "　" + a.platform + " · " + a.state + " · v" + a.rev,
     panel(
       "",
-      `<div class="form">${field("标题", "title", a.title)}
+      generationCard(editing) +
+        `<div class="form">${field("标题", "title", a.title)}
  <details><summary>5 个备选标题</summary>${a.titles.map((t, i) => row(btn(t, "pick:" + i, "title"))).join("")}</details>
  ${locked ? "" : `<div class="actions">${btn("切换富文本 / Markdown", "rich")}${btn("选段改写", "rewrite")}</div><div id="toolbar" hidden>${btn("加粗", "format:bold")}${btn("小标题", "format:h2")}${btn("段落", "format:p")}</div><div id="rich" hidden class="rich" contenteditable="true"></div>`}
  ${sub(a.intro)}
@@ -470,7 +471,8 @@ async function editor(id) {
       panel(
         "核验与审核",
         refs +
-          `<div class="sub">${tag(a.fact_check, "orange")}${a.review.map(([k, v, ok]) => tag((ok ? "✓ " : "待查 ") + k + " · " + v, ok ? "green" : "orange")).join("")}</div><br><div class="actions">${buttons}${wx && S.wechat && a.state === "已确认" ? btn("存入微信草稿箱", "wxsend") : ""}</div>`,
+          reviewCard(editing) +
+          `<br><div class="actions">${buttons}${wx && S.wechat && a.state === "已确认" ? btn("存入微信草稿箱", "wxsend") : ""}</div>`,
       ) +
       (a.state === "待手动发布"
         ? panel(
@@ -645,6 +647,7 @@ async function action(code) {
           "minimum",
           "tokens",
           "budget",
+          "writing_mode",
           "watermark",
           "prompt",
         ]),

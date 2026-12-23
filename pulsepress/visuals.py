@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 import db as d
 import writing
+from writing import production
 
 
 @lru_cache(48)
@@ -37,7 +38,7 @@ def generate(aid):
         diagram = ("原理图", k["concept"] + "如何运作？", e["analysis"]["steps"], "流程")
         items = [("封面", a["title"], k["concept"], "封面"), diagram]
         if a["platform"] == "小红书":
-            note = d.one(c, d.notes, topic=a["topic"])
+            note = production.sources(c, a)
             ref = note["evidence"][0]
             signal = writing.select(ref, k["concept"])
             current = signal.lesson.concept == k["concept"]

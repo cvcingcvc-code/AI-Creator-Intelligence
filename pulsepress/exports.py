@@ -7,6 +7,7 @@ from markdown_it import MarkdownIt
 
 import db as d
 import visuals
+from writing import production
 
 
 def html(c, a, images=False, urls=None):
@@ -17,7 +18,7 @@ def html(c, a, images=False, urls=None):
         "blockquote": "border-left:3px solid #19838b;padding-left:12px;margin:0;color:#607182",
     }.items():
         doc = doc.replace(f"<{el}>", f'<{el} style="{style}">')
-    note = d.one(c, d.notes, topic=a["topic"])
+    note = production.sources(c, a)
     refs = "".join(
         f'<p><a href="{escape(v["url"])}">{escape(v["name"])} · {escape(v["url"])}</a></p>'
         for v in note["evidence"]

@@ -204,6 +204,15 @@ def test_live(b):
         assert a["review"] and a["fact_check"] == "待核验"
         click("go:5" if name == "微信" else "go:6")
         click(f"edit:{aid}")
+        assert data["generation"]["context"]["fact"] in a["body"]
+        assert data["generation"]["method"] == "本地专题" and data["review"]["rev"] == 1
+        page.locator("#originCard > summary").click()
+        expect(page.locator("#originCard")).to_contain_text(data["generation"]["context"]["fact"])
+        expect(page.locator("#originCard")).to_contain_text("未请求写作模型")
+        expect(page.locator("#originCard")).to_contain_text("教学练习")
+        if name == "微信":
+            page.screenshot(path=ART / "writer.png")
+        page.locator("#originCard > summary").click()
         page.fill("#title", "浏览器保存 · " + name)
         click("rich")
         page.locator("#rich").click()
@@ -257,6 +266,14 @@ def test_live(b):
     click("go:13")
     expect(page.locator("#modelSection .modelrow")).to_have_count(4)
     expect(page.locator("#modelSection")).to_contain_text("今日 0 次模型请求")
+    expect(page.locator("#writing_mode")).to_have_value("自动")
+    page.locator("#writing_mode").select_option("本地专题")
+    with page.expect_response("**/api/config"):
+        click("config")
+    assert read()["config"]["writing_mode"] == "本地专题"
+    page.reload(wait_until="networkidle")
+    click("go:13")
+    expect(page.locator("#writing_mode")).to_have_value("本地专题")
     click("model:TEXT")
     expect(page.locator("dialog")).to_contain_text("未配置密钥")
     expect(page.locator('dialog [data-do="modelProbe:TEXT"]')).to_have_count(0)
@@ -282,6 +299,11 @@ def test_live(b):
     page.locator("#hamb").click()
     click("go:8")
     page.locator(f'main [data-do="edit:{aid}"]').first.click()
+    page.locator("#originCard > summary").click()
+    expect(page.locator("#originCard")).to_contain_text("教学练习")
+    assert page.locator("dialog").evaluate("(d)=> d.scrollWidth<=d.clientWidth+1")
+    page.screenshot(path=ART / "writer-mobile.png")
+    page.locator("#originCard > summary").click()
     click("decide:核验")
     expect(page.locator("dialog .tag").filter(has_text="已核验").first).to_be_visible()
     click("decide:通过")
