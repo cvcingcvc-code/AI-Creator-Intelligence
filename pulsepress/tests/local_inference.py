@@ -1,0 +1,131 @@
+"""Real Playwright test against an explicitly named, local, zero-cost OpenAI-compatible server."""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+from browser import ART, PY, ROOT, URL, port, read
+from playwright.sync_api import expect, sync_playwright
+
+
+def check_browser(b, model):
+    ctx = b.new_context(viewport=dict(width=1360, height=980))
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda e: errors.append(e.text) if e.type == "error" else None)
+    page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
+    page.on("requestfailed", lambda r: errors.append(r.failure) if r.failure != "net::ERR_ABORTED" else None)
+    page.goto(URL)
+
+    def click(code):
+        page.locator(f'[data-do="{code}"]').first.click()
+
+    click("go:13")
+    expect(page.locator("#modelSection")).to_contain_text("未设置每日 Token 上限")
+    page.fill("#tokens", "20000")
+    click("config")
+    expect(page.locator("#modelSection")).to_contain_text("可请求")
+    expect(page.locator("#toast")).not_to_have_class("visible", timeout=7000)
+    page.screenshot(path=ART / "models.png")
+    click("modelHelp")
+    expect(page.locator("dialog")).to_contain_text("PULSE_ENABLE_LOCAL")
+    click("close")
+    for role in ("TEXT", "REVIEW"):
+        click("model:" + role)
+        expect(page.locator("dialog")).to_contain_text(model)
+        click("modelProbe:" + role)
+        expect(page.locator("#probeResult")).to_contain_text("目录可见")
+        assert read("models")["usage"]["requests"] == (0 if role == "TEXT" else 1)
+        click("modelTrial:" + role)
+        expect(page.locator("#probeResult")).to_contain_text("本地测试", timeout=110000)
+        response = page.locator("#probeResult .muted").inner_text()
+        assert len(response) > 7 and re.search(r"[\u4e00-\u9fff]", response)
+        print(role, "actual response characters", len(response), flush=True)
+        if role == "TEXT":
+            page.screenshot(path=ART / "model-detail.png")
+        else:
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert page.locator("dialog").evaluate("e=>e.scrollWidth<=e.clientWidth")
+            page.screenshot(path=ART / "model-mobile.png")
+        click("close")
+    click("model:TEXT")
+    page.select_option("#modelChoice", label="停用该角色")
+    click("modelSelect:TEXT")
+    expect(page.locator("#modelSection")).to_contain_text("角色已停用")
+    assert read("models")["roles"][0]["slot"] == "disabled"
+    click("model:TEXT")
+    page.select_option("#modelChoice", index=0)
+    click("modelSelect:TEXT")
+    expect(page.locator("#modelSection")).not_to_contain_text("角色已停用")
+    summary = read("models")
+    assert len([r for r in summary["roles"] if r["ready"]]) == 2
+    assert (
+        summary["usage"]["requests"] == 2 and summary["usage"]["tokens"] > 0 and summary["usage"]["cost"] == 0
+    )
+    assert not errors, errors
+    print("directory, generation, review, disable, reselect PASS", summary["usage"])
+    ctx.close()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--url", default="http://127.0.0.1:11434/v1")
+    parser.add_argument("--model", required=True)
+    args = parser.parse_args()
+    parsed = urlsplit(args.url)
+    if (
+        parsed.scheme not in ("http", "https")
+        or parsed.hostname not in ("127.0.0.1", "::1", "localhost")
+        or not parsed.port
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        parser.error("必须指定本机回环地址和端口，不允许外部模型")
+    with tempfile.TemporaryDirectory(dir=ART) as data:
+        env = dict(
+            os.environ,
+            PULSE_PORT=str(port),
+            PULSE_DATA=data,
+            PULSE_DATABASE_URL="",
+            PULSE_PASSWORD="",
+            PULSE_ENABLE_LOCAL="1",
+            PULSE_ENABLE_PAID="",
+            WECHAT_APPID="",
+            WECHAT_SECRET="",
+            SEARCH_API_KEY="",
+        )
+        for role in ("TEXT", "REVIEW", "EMBED", "IMAGE"):
+            for option in ("API_KEY", "BASE_URL", "MODEL", "MODELS", "PROVIDER"):
+                env[role + "_" + option] = ""
+                env[role + "_ALT_" + option] = ""
+        for role in ("TEXT", "REVIEW"):
+            env.update(
+                {role + "_BASE_URL": args.url, role + "_MODEL": args.model, role + "_PROVIDER": "local"}
+            )
+        p = subprocess.Popen([PY, "main.py"], env=env, cwd=ROOT, stdout=subprocess.DEVNULL)
+        try:
+            for _ in range(70):
+                try:
+                    if read():
+                        break
+                except OSError:
+                    time.sleep(0.2)
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(executable_path=shutil.which("chromium") or None)
+                check_browser(browser, args.model)
+                browser.close()
+        finally:
+            p.terminate()
+            p.wait(25)
+
+
+if __name__ == "__main__":
+    main()

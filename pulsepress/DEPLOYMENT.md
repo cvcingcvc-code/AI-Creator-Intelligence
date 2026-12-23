@@ -40,7 +40,6 @@ Windows 用 `.venv\Scripts\python.exe`。save 在线备份 SQLite 并校验，�
 ## 可选外部能力
 
 - 微信使用 WECHAT_APPID 和 WECHAT_SECRET。需要素材管理、上传图文图片和草稿权限，以及公众号侧 IP 白名单。只实现草稿，提交后状态未知时请去官方后台核实。为防重复，存在同篇提交记录时拒绝重发。小红书无自动发布。
-- TEXT、REVIEW、EMBED、IMAGE 各自配置 BASE_URL、MODEL、API_KEY，变量名带角色前缀，例如 TEXT_BASE_URL。填写完整的 OpenAI 兼容基础地址，不含具体方法。OpenAI 可用 https://api.openai.com/v1，DeepSeek 文本可用 https://api.deepseek.com/v1，Gemini 的兼容入口可用 https://generativelanguage.googleapis.com/v1beta/openai。按供应商现行文档核对可用模型与参数。图片端点需要支持 b64_json。密钥不会发给浏览器。
-- 默认不调用付费服务。要使用模型，必须明确设置 PULSE_ENABLE_PAID=1、每个角色的正单价（取保守上限）、网页的正 Token 与美元预算。每日按北京时间重置。费用按配置估算，失败保留预占。它不保证与供应商账单一致，请同时设置供应商侧硬额度。启用后正文及证据可能发送到选定供应商，语义搜索首次最多处理近期 50 篇；确认资料可外发后再开启。
-- 可选 Brave Search 需上面同一启用开关、SEARCH_API_KEY、正的 SEARCH_DAILY_LIMIT，并显式启用订阅。按搜索次数单独限额，搜索费用未计入模型预算。需允许 api.search.brave.com，关键词将外发。
+- 本地规则默认可用。已有本机服务可开启 PULSE_ENABLE_LOCAL，设置正 Token 上限。收费模型另需服务器开关、价格和美元预算。具体配置、目录检测、手动切换和外发范围见[模型连接指南](MODEL_GUIDE.md)。
+- 可选 Brave Search 需 PULSE_ENABLE_PAID=1、SEARCH_API_KEY、正的 SEARCH_DAILY_LIMIT，并显式启用订阅。按搜索次数单独限额，搜索费用未计入模型预算。需允许 api.search.brave.com，关键词将外发。
 - 限制网络环境需允许订阅的实际域名、api.github.com、github.com、pypi.org，以及所用模型或平台的官方域名。HTTP 403 和未授权应保留失败状态，禁止绕过。

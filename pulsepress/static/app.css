@@ -1001,3 +1001,20 @@ input[type="file"] {
     padding: 4px 7px;
   }
 }
+.modelrow .sub {
+  margin-bottom: 3px;
+}
+.sheet pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  background: var(--bg);
+  padding: 14px;
+  border-radius: 9px;
+}
+#modelChoice {
+  max-width: 100%;
+}
+#probeResult {
+  margin-top: 10px;
+}

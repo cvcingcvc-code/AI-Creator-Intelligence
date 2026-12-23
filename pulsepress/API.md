@@ -5,6 +5,10 @@
 | 方法与路径 | 输入或用途 |
 |---|---|
 | GET /api/state | 最近事件、稿件、队列、配置和用量，不含凭证。工作台窗口为最近 600 条情报、300 篇文章、50 次执行。 |
+| GET /api/models | 四个角色的状态、允许型号、目录结果、最近调用、当天用量。不会主动探测 |
+| POST /api/models/{role}/probe | slot、model，仅读取所选目录，不请求生成，返回匹配项和脱敏状态 |
+| POST /api/models/{role}/select | slot 取 primary、alternate 或 disabled，前两项需传允许的 model |
+| POST /api/models/{role}/trial | 仅本机 TEXT 或 REVIEW，固定测试问题，最多 180 输出 Token |
 | GET /api/topic/{tid} | 事件、八维分、知识卡、历史进展 parent、逐条出处 citations 和研究笔记 |
 | GET /api/radar | 全库分页检索，支持 q、industry、category、source、days、evidence、order、page。每页 20 个事件，按资料时间、入库或评分排序。 |
 | GET /api/source/{sid}/checks | 最近 12 次诊断、主地址错误、请求路径、公开样本和限流时间 |
@@ -31,3 +35,5 @@
 状态接口支持 `?compact=true`，供网页刷新概览时使用，省略原始信息列表、文章全文和详细分析。source_health 分开统计订阅、正式发布主体、目录来源和主机。intelligence 是全库行业分布与近 7 日入库趋势。
 
 例子 `GET /api/radar?category=论文&days=30&order=评分&page=1`。检索条件「有互动」要求真实指标，「多条记录」包含同源与译文，「多方报道」只表示有多个来源主体。真实的事实确认仍由用户负责。
+
+角色路径使用大写 TEXT、REVIEW、IMAGE、EMBED。型号、供应商和地址由服务端环境限定。选择主组、备用组或关闭角色均为持久设置。详见[模型连接指南](MODEL_GUIDE.md)。

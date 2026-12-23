@@ -42,11 +42,11 @@ def start(path):
         SEARCH_API_KEY="",
         WECHAT_SECRET="",
         WECHAT_APPID="",
-        TEXT_API_KEY="",
-        IMAGE_API_KEY="",
-        REVIEW_API_KEY="",
-        EMBED_API_KEY="",
     )
+    for role in ("TEXT", "REVIEW", "EMBED", "IMAGE"):
+        for opt in ("API_KEY", "BASE_URL", "MODEL", "PROVIDER", "MODELS", "USD_PER_MILLION", "USD_EACH"):
+            env[role + "_" + opt] = ""
+            env[role + "_ALT_" + opt] = ""
     p = subprocess.Popen([PY, "main.py"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL)
     for _ in range(90):
         try:
@@ -253,6 +253,15 @@ def test_live(b):
     click("search")
     expect(page.locator("main .artthumb")).to_have_count(2)
     click("go:13")
+    expect(page.locator("#modelSection .modelrow")).to_have_count(4)
+    expect(page.locator("#modelSection")).to_contain_text("今日 0 次模型请求")
+    click("model:TEXT")
+    expect(page.locator("dialog")).to_contain_text("未配置密钥")
+    expect(page.locator('dialog [data-do="modelProbe:TEXT"]')).to_have_count(0)
+    expect(page.locator('dialog [data-do="modelTrial:TEXT"]')).to_have_count(0)
+    page.locator('dialog [data-do="modelHelp"]').click()
+    expect(page.locator("dialog")).to_contain_text("PULSE_ENABLE_PAID")
+    click("close")
     page.fill("#styleName", "标题偏好")
     page.fill("#styleText", "如何读懂模型？")
     click("style")

@@ -21,8 +21,9 @@ os.environ.update(
     PULSE_ENABLE_LOCAL="",
 )
 for role in ("TEXT", "REVIEW", "EMBED", "IMAGE"):
-    for key in ("API_KEY", "BASE_URL", "MODEL"):
+    for key in ("API_KEY", "BASE_URL", "MODEL", "PROVIDER", "MODELS", "USD_PER_MILLION", "USD_EACH"):
         os.environ[role + "_" + key] = ""
+        os.environ[role + "_ALT_" + key] = ""
 
 import db as d
 

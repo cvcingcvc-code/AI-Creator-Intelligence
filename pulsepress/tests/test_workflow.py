@@ -102,7 +102,7 @@ class Workflow(unittest.TestCase):
                 TEXT_API_KEY=secrets.token_hex(12),
                 TEXT_USD_PER_MILLION="1",
             ),
-            patch("models.httpx.post") as model,
+            patch("models.httpx.stream") as model,
         ):
             self.assertIsNone(models.call("TEXT", "test", 12))
             model.assert_not_called()

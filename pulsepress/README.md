@@ -22,7 +22,7 @@ python3.12 -m venv .venv
 
 ## 日常与开发
 
-- [第一次使用指南](第一次使用指南.md) · [部署与备份](DEPLOYMENT.md) · [测试报告](TEST_REPORT.md)
+- [第一次使用指南](第一次使用指南.md) · [模型连接指南](MODEL_GUIDE.md) · [部署与备份](DEPLOYMENT.md) · [测试报告](TEST_REPORT.md)
 - [项目进度](PROJECT_STATUS.md) · [版本记录](CHANGELOG.md) · [路线图](ROADMAP.md) · [任务清单](TASKS.md)
 - [架构](ARCHITECTURE.md) · [数据](DATABASE.md) · [HTTP API](API.md) · [开发交接](HANDOFF.md)
 

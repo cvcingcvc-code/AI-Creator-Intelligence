@@ -177,7 +177,7 @@ def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, c
         attribution=lead["channel"],
         category=lead["category"],
         region=lead["region"],
-        language="中文" if re.search(r"[\u4e00-\u9fff]", lead["title"].replace(" 发布 ", "")) else "英文",
+        language="中文" if re.search(r"[\u4e00-\u9fff]", lead["title"].replace(" 发布 ", "")) else "外文",
         attention=interest,
         signals=signals,
         sentiment="缺少可核实的评论样本，无法判断整体倾向",

@@ -160,15 +160,8 @@ function schedule() {
   return (
     `<div class="timeline"><p>最近执行<small>　${stamp(j?.updated)}</small></p><p>下次运行<small>　${S.next}</small></p></div>` +
     row("自动化 " + tag(cfg.mode), btn(cfg.paused ? "恢复自动化" : "暂停自动化", "pause", "link")) +
-    kv("模型用量", S.model_usage.filter(today).reduce((a, b) => a + b.tokens, 0) + " tokens") +
-    kv(
-      "今日预估费用",
-      "$" +
-        S.model_usage
-          .filter(today)
-          .reduce((a, b) => a + b.cost, 0)
-          .toFixed(4),
-    ) +
+    kv("模型用量", S.model_status.usage.tokens + " tokens") +
+    kv("今日预估费用", "$" + S.model_status.usage.cost.toFixed(4)) +
     S.agent_runs
       .filter((j) => j.status === "失败")
       .slice(0, 2)
@@ -220,13 +213,9 @@ function settings() {
     `<div class="form">
  <div class="actions">${select("mode", ["半自动", "手动", "持续"], c.mode)}${select("language", ["全部", "中文", "外文"], c.language)}${select("region", ["全球", "国内", "海外"], c.region)}</div>${field("采集间隔（分钟）", "interval", c.interval, "number")}${field("最低分", "minimum", c.minimum, "number")}<div class="cols">${c.times.map((t, i) => field(daily[i] + " · 北京时间", "time" + i, t, "time")).join("")}</div>${field("候选 / 研究 / 创作 / 公众号 / 小红书（逗号分隔）", "limits", c.limits.join(","))}${field("图片水印", "watermark", c.watermark)}${field("评分权重 · " + labels.join(" / "), "weights", c.weights.join(","))}${btn("保存所有设置", "config", "primary")}</div>`,
   )}
- <div>${panel(
-   "模型与风格",
-   `<div class="form">${Object.entries(S.models)
-     .map(([k, v]) => kv(k, v ? "已配置" : "未配置"))
-     .join(
-       "",
-     )}${sub("仅从服务端 .env 读取密钥。预算为零时使用本地模板与程序化图片。")}${field("每日 Token 上限", "tokens", c.tokens, "number")}${field("每日美元预算", "budget", c.budget, "number")}${field("写作偏好", "prompt", c.prompt, "area")}${btn("保存所有设置", "config", "primary")}</div>`,
+ <div><div id="modelSection">${modelSection()}</div>${panel(
+   "预算与写作偏好",
+   `<div class="form">${sub("每日用量按北京时间统计。Token 上限为零时只用本地规则。")}${field("每日 Token 上限", "tokens", c.tokens, "number")}${field("每日美元预算", "budget", c.budget, "number")}${field("写作偏好", "prompt", c.prompt, "area")}${btn("保存所有设置", "config", "primary")}</div>`,
  )}
  ${stylePanel()}${panel("监测偏好", S.keywords.map((k) => btn(k.kind + " · " + k.word + " ×", "remove:" + k.id, "link")).join("") || sub("尚未添加关键词"), btn("新增", "entry", "link"))}
  ${panel("配置历史", S.setting_history.map((h) => row(stamp(h.created), btn("恢复", "rollback:" + h.id, "link"))).join(""))}</div></div>`;
@@ -621,9 +610,21 @@ async function action(code) {
     case "cancel":
       await changed("cancel/" + x, {});
       break;
+    case "model":
+      modelDialog(x);
+      break;
+    case "modelHelp":
+      modelHelp();
+      break;
+    case "modelSelect":
+    case "modelProbe":
+    case "modelTrial":
+      await modelAction(key, x);
+      break;
     case "retry": {
       const j = item("agent_runs", x);
-      await run(j.kind, j.params.topic, j.params.platform);
+      if (j.kind === "来源复测") await changed("source/" + j.params.source + "/check", {});
+      else await run(j.kind, j.params.topic, j.params.platform);
       break;
     }
     case "pause":

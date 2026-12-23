@@ -179,3 +179,15 @@ sa.Index("ix_source_checks_source_id", source_checks.c.source, source_checks.c.i
 sa.Index("ix_features_identity", features.c.identity)
 sa.Index("ix_features_text", features.c.text_key)
 sa.Index("ix_features_body", features.c.body_key)
+
+model_checks = table(
+    "model_checks",
+    "role slot provider host model signature state detail status_code:i ms:i visible:i matches:j",
+)
+call_details = table(
+    "model_calls",
+    "usage:@model_usage provider host signature reserved:i amount:f actual:i outcome error ms:i",
+    "usage",
+)
+sa.Index("ix_model_checks_endpoint", model_checks.c.signature, model_checks.c.id)
+sa.Index("ix_model_calls_endpoint", call_details.c.signature, call_details.c.id)

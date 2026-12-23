@@ -25,6 +25,7 @@ import jobs
 import models
 import monitor
 import optimizer
+import providers
 import radar
 import visuals
 import wechat
@@ -139,6 +140,7 @@ def state(compact: bool = False):
                 (d.history, 10),
             ]
         }
+        status = providers.status(c)
         ranked = ed.ranked(c)
         # Keep the candidate list navigable even when an older story gains attention.
         ids = {v["id"] for v in data["events"]}
@@ -176,7 +178,8 @@ def state(compact: bool = False):
             now=d.now(),
             next=next_run,
             ranked=ranked,
-            models={role: bool(models.options(role)) for role in ["TEXT", "REVIEW", "IMAGE", "EMBED"]},
+            models={r["role"]: r["ready"] for r in status["roles"]},
+            model_status=status,
         )
 
 
@@ -449,6 +452,45 @@ def decide(aid: int, data: Decision):
     if action == "核验":
         ed.review(aid)
     return {"message": "已更新 · " + state}
+
+
+class ModelChoice(BaseModel, extra="forbid"):
+    slot: Literal["primary", "alternate", "disabled"] = "primary"
+    model: str = Field(default="", max_length=128)
+
+
+@app.get("/api/models")
+def model_status():
+    with d.engine.connect() as c:
+        return providers.status(c)
+
+
+@app.post("/api/models/{role}/probe")
+def check_model(role: str, choice: ModelChoice):
+    return providers.probe(role, choice.slot, choice.model)
+
+
+@app.post("/api/models/{role}/select")
+def switch_model(role: str, choice: ModelChoice):
+    with d.engine.begin() as c:
+        providers.choose(c, role, choice.slot, choice.model)
+    return {"message": "已更新角色配置。后续请求将使用新设置"}
+
+
+@app.post("/api/models/{role}/trial")
+def local_trial(role: Literal["TEXT", "REVIEW"]):
+    ep = models.options(role)
+    if not ep or not ep.local:
+        raise ValueError("试用仅允许已启用的本地文本或审核角色")
+    prompt = (
+        "用两句话解释智能助手为什么要核对文件生效日期，可用商店退货期限举例。"
+        if role == "TEXT"
+        else "请指出这段测试句子缺少哪种证据，限两句话。测试句子为「这个助手可以让每个人的效率翻倍」。"
+    )
+    result = models.call(role, prompt, 180, expected=ep.signature)
+    if not result:
+        raise ValueError("没有取得完整回复，请检查本机服务、Token 上限和调用记录")
+    return {"body": result}
 
 
 class Config(BaseModel):
