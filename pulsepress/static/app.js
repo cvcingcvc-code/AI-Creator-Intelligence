@@ -711,6 +711,7 @@ async function action(code) {
       break;
     case "modelSelect":
     case "modelProbe":
+    case "modelExercise":
     case "modelTrial":
       await modelAction(key, x);
       break;

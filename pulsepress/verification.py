@@ -15,6 +15,16 @@ RATES = re.compile(
 STATS = re.compile(
     r"(?:点赞|粉丝|阅读量|播放量|新增用户|好评率|转化率|曝光量|收入|成本|有效率|准确率|成功率|提速|减少|增长|提升|下降|降低|节约|快了).{0,12}[0-9０-９]|[0-9０-９]+.{0,6}(?:点赞|阅读量|次收藏|粉丝|用户|人在用)"
 )
+# Commercial assertions can be phrased without a percentage, without a percent change
+# or in Chinese numbers. Route them to the manual check even when a reviewer misses them.
+SALES_TERM = (
+    r"(?:销量|销售额|售出|卖出|卖掉|成交|月活|日活|注册数|注册用户|付费用户|下载量|授权数|营收|融资额|订阅量)"
+)
+SALES_QUANTITY = r"(?:\d+(?:[.,]\d+)*|[一二三四五六七八九十百千万亿两]+[百千万亿])\s*[十百千万亿]?"
+SALES = re.compile(
+    rf"{SALES_TERM}.{{0,14}}?{SALES_QUANTITY}|{SALES_QUANTITY}.{{0,6}}?{SALES_TERM}"
+    rf"|{SALES_QUANTITY}\s*(?:人订阅|人购买|个授权|份授权|次下载|次激活|名客户|名订阅者)"
+)
 HANDS_ON = re.compile(
     r"(?:我|本人|小北|我们)(?:本人|之前|刚刚|昨天|上周|上个月|最近|已经|连续|亲自|上次|自己|在.{1,6})?(?:用了|试了|装了|买了|见过|用它|体验了|测了|观察到|发现|花了|跑了|实测|看到了|做了个实验|赚到|服务的客户)"
 )
@@ -30,7 +40,7 @@ SECRET = re.compile(
 def risk_phrases(text):
     text = guard.normalized(text)
     tags = []
-    if RATES.search(text) or STATS.search(text):
+    if RATES.search(text) or STATS.search(text) or SALES.search(text):
         tags.append("数值或效果")
     if HANDS_ON.search(text) or re.search("亲测|我的经历|我的客户|我曾经|亲历|亲身|我实测", text):
         tags.append("个人经历")

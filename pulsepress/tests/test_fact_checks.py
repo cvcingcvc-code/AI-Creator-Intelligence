@@ -143,3 +143,21 @@ class FactChecks(Isolated):
         self.assertEqual(self.mark(key="lesson", outcome="存疑").status_code, 200)
         self.assertEqual(self.action("通过").status_code, 400)
         self.assertEqual(self.current()["article"]["fact_check"], "待核验")
+
+    def test_sales_claims_never_depend_on_model_locators(self):
+        for claim in (
+            "项目已经售出了 10000 个授权。",
+            "销售额超过两万元。",
+            "下载量突破了一百万。",
+            "月活达到１００万。",
+            "该产品测试成功率超过了百分之九十五。",
+        ):
+            self.assertIn("数值或效果", verification.risk_phrases(claim))
+        self.assertFalse(verification.risk_phrases("这次更新修正了导入表格时的一个错误。"))
+        a = self.current()["article"]
+        for n, position in enumerate((0, 3, 5), 2):
+            lines = a["body"].splitlines()
+            lines.insert(position, "项目已经售出了 10000 个授权。")
+            self.edit(body="\n".join(lines))
+            self.assertEqual(self.current()["facts"]["pending"], 1)
+            self.assertEqual(self.action("核验", n).status_code, 400)

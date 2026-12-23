@@ -25,6 +25,7 @@ function callLine(info) {
     info.model,
     info.state === "未请求" ? info.state : "请求" + info.state,
     info.reason,
+    info.scope,
     info.discarded,
   ];
   if (info.tokens)

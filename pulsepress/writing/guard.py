@@ -77,11 +77,24 @@ FOCUS = (
     "报销|报多少|能报|差旅费",
     "几瓶|多少瓶|瓶数|多少件",
     "金额|赚了|利润|收入|亏了|收益|赚到",
+    "先后|顺序|轮流|依次|逐一|轮番|先.*再",
+    "同时|一起|并行",
 )
 INTRODUCED = (
     "多久能|几天能|多长时间|处理时间|处理耗时|需要多久",
     "成本|多少钱|价格|收费|花费|开销",
     "正确率|成功率|准确率|误差率|平均分|百分比",
+)
+
+
+def question(text):
+    return bool(re.search(r"[？?][」』”’）)]?$", text.rstrip()))
+
+
+HYPOTHETICAL = re.compile("假设|假如|如果|假想|虚构|模拟|想象|设想|要是|举个例子|比方说")
+QUOTES = {"“": "”", "「": "」", "『": "』"}
+ORDERED_VALUES = re.compile(
+    r"(?<![\d.])\d+(?:[.,]\d+)*|(?<!哪)[零一二三四五六七八九十百千万两]+[周日月天年元行件份张个瓶次层楼箱点杯笔]"
 )
 
 
@@ -93,8 +106,31 @@ def opener(before, after):
         issues.append("引入了原问句没有的时间、费用或比例")
     if additions(after, before):
         issues.append("遗漏了原来的数字或单位")
-    if not 22 <= len(after) <= 140 or "\n" in after or not after.endswith("？"):
-        issues.append("开头需为一段简短的中文提问")
+    if not 22 <= len(after) <= 140 or "\n" in after:
+        issues.append("开头需为一段简短的中文")
+    if question(before):
+        if not question(after):
+            issues.append("原稿以提问收尾，请保留问句")
+    else:
+        if not re.search(r"[。！][」』”’）)]?$", after) or after.count("？") != before.count("？"):
+            issues.append("原稿从场景入手，请保留叙述语气")
+        if not 0.65 * len(before) <= len(after) <= len(before) * 1.3:
+            issues.append("叙述场景删改过多")
+    if HYPOTHETICAL.search(before) and not HYPOTHETICAL.search(after):
+        issues.append("遗漏了假设条件")
+    if any(after.count(start) != after.count(end) for start, end in QUOTES.items()):
+        issues.append("引号没有配对")
+    if ORDERED_VALUES.findall(normalized(before)) != ORDERED_VALUES.findall(normalized(after)):
+        issues.append("案例数量或先后顺序发生变化")
+    if re.search(r"别|不要|不能|不许|不得|不可|不让|没法|没有", before) and not re.search(
+        r"别|不要|不能|不许|不得|不可|不让|没法|没有", after
+    ):
+        issues.append("可能遗漏否定条件")
+    if re.search(
+        r"(?:写成了?|改成了?|变成了?|表示为|替换为|转换为|分成了?|在于|而且|因为|但是|如果|并且|所以|例如|比如)[。！？]$",
+        after,
+    ):
+        issues.append("句尾可能缺少必要内容")
     if any(marker in after for marker in (SOURCE, "##", "**", "[", "]")):
         issues.append("开头带有多余符号")
     if len(shards(before, 2) & shards(after, 2)) < max(3, len(shards(before, 2)) * 0.32):

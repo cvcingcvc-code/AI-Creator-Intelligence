@@ -162,6 +162,49 @@ def author(b, model):
     ctx.close()
 
 
+def exercises(b, model):
+    ctx = b.new_context(viewport=dict(width=390, height=844))
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.on("console", lambda err: errors.append(err.text) if err.type == "error" else None)
+    page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
+    page.goto(URL)
+
+    def click(code):
+        page.locator(f'[data-do="{code}"]').first.click()
+
+    page.locator("#hamb").click()
+    click("go:13")
+    page.fill("#tokens", "75000")
+    with page.expect_response("**/api/config"):
+        click("config")
+    expect(page.locator("#modelSection")).to_contain_text("可请求")
+    before = read("models")["usage"]
+    for role, count in (("TEXT", 2), ("REVIEW", 4)):
+        click("model:" + role)
+        click("modelExercise:" + role)
+        result = page.locator("#exerciseResult")
+        expect(result).to_contain_text("本轮测试完成", timeout=420000)
+        expect(result).to_contain_text("未执行 0")
+        expect(result).to_contain_text(model)
+        assert result.locator(".tag").count() == count
+        assert page.locator("dialog").evaluate("e=>e.scrollWidth<=e.clientWidth")
+        result.scroll_into_view_if_needed()
+        print("exercise", role, result.inner_text().replace("\n", " "), flush=True)
+        page.screenshot(path=ART / f"exercise-{role}.png")
+        click("close")
+    after = read("models")["usage"]
+    assert not errors, errors
+    assert (
+        after["requests"] - before["requests"] == 6
+        and after["cost"] == 0
+        and after["tokens"] > before["tokens"]
+    )
+    print("fixed local diagnostics UI PASS", {k: after[k] - before[k] for k in after})
+    ctx.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:11434/v1")
@@ -169,6 +212,7 @@ def main():
     parser.add_argument(
         "--author", action="store_true", help="增加真实采集与两篇自动创作，全程仅访问本机模型"
     )
+    parser.add_argument("--exercise", action="store_true", help="另做六道本机固定样题")
     args = parser.parse_args()
     parsed = urlsplit(args.url)
     if (
@@ -215,6 +259,8 @@ def main():
                 check_browser(browser, args.model)
                 if args.author:
                     author(browser, args.model)
+                if args.exercise:
+                    exercises(browser, args.model)
                 browser.close()
         finally:
             p.terminate()

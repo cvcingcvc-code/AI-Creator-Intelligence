@@ -59,3 +59,5 @@ catalog 中 ARTICLE_HOSTS 存放经核查的文章域名，SIBLING_FEEDS 是同�
 `python tests/browser_schedule.py` 在临时目录关闭订阅，从网页改备份和整理时间，等真实时钟，验证浏览器自动刷新、单个 ZIP 和重启不重复。约一到两分钟。离线 tests/test_scheduler.py 使用受控时钟测试错过的时段。恢复后在自动化任务里看原定时间和实际执行记录。切勿为测试更改系统时间或常驻库的设置。
 
 新增专题同时维护 writing/lessons、artwork/icons、retrieval_terms 以及 tests/local_embeddings 的分组检索问题。用 verify_writing.py --replay 8 先做临时库实采，再用模拟日期检查专题去重。不足时允许减少产量。
+
+本机质量复测用 `python tests/local_inference.py --url http://127.0.0.1:11434/v1 --model 实际型号 --exercise`。需已有可信的免费本机服务。此脚本先测试目录和两次短回复，再执行两道写作题与四道审核定位题。只通过浏览器断言不代表六题全对。查看 exercise TEXT 和 REVIEW 的逐题输出。另加 --author 会执行真实采集和双平台写作。

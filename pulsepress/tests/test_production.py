@@ -229,3 +229,39 @@ class Production(Isolated):
         ctx = guard.SOURCE
         for attempt in ("", ctx, ctx + ctx, "含有新的经历，我赚了三百元。"):
             self.assertTrue(guard.article(self.local["body"], attempt, "资料已固定", "微信")[1])
+
+
+class OpenerChecks(Isolated):
+    def test_retains_narrative_and_question(self):
+        before = "9.8 元和 10.1 元，假设你手上的账本只能记到整数，四舍五入之后，两笔都会写成 10 元。"
+        after = "9.8元和10.1元，如果手上的账本只能记录整数，四舍五入后两笔都会写成10元。"
+        payload = production.opener_payload(before, {"fact": "锁定段落"})
+        self.assertEqual(payload[0], before)
+        self.assertIn("叙述", payload[2])
+        self.assertFalse(guard.opener(before, after))
+        self.assertTrue(guard.opener(before, after[:-1] + "？"))
+        self.assertTrue(guard.opener(before, after.replace("如果", "")))
+        self.assertTrue(guard.opener(before, after.replace("两笔", "三笔")))
+        self.assertTrue(guard.opener(before, after.replace("9.8元和10.1元", "10.1元和9.8元")))
+        self.assertFalse(production.opener_payload("先给你一个例子。", {"fact": "锁定段落"}))
+        self.assertFalse(
+            production.opener_payload(
+                "「这是一段逐字引用的完整原话，整段需要保留，不该被改写。」", {"fact": "锁定段落"}
+            )
+        )
+        q = "给 AI 两份虚构的退货说明。旧版写三天，新版写七天，下月一日起的订单才适用。再问一句「周五下的单，退货期限是几天？」"
+        self.assertTrue(guard.question(q))
+        q2 = q.replace("再问一句", "然后问它")
+        self.assertFalse(guard.opener(q, q2))
+        self.assertTrue(guard.opener(q, q2[:-1]))
+        self.assertTrue(guard.opener(q, q2.replace("？", "。")))
+
+    def test_drops_incomplete_or_changed_story(self):
+        before = "有件事挺容易让人误会。你只按了一次发送，背后可能已经有好几个程序轮流干活了。"
+        after = "有件事容易让人误解，你只按了一次发送，背后可能已经有多个程序在同时工作。"
+        self.assertTrue(guard.opener(before, after))
+        before = "把同一张海报上的两个人写成了“同事”，两个名字一个都没写错。错的是中间那条关系。"
+        after = "把同一张海报上的两个人写成了“同事”，两个名字一个都没错。中间那条关系被错误地写成。"
+        self.assertTrue(guard.opener(before, after))
+        before = "只想让助手把照片按月份整理，弹窗却要访问整个相册。先别拿自己的照片试，建个空文件夹就够了。"
+        self.assertTrue(guard.opener(before, before.replace("先别", "记得先")))

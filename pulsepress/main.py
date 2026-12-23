@@ -35,7 +35,7 @@ import style_api
 import verification
 import visuals
 import wechat
-from writing import preferences, production, revisions
+from writing import exercise, preferences, production, revisions
 
 
 @asynccontextmanager
@@ -728,6 +728,11 @@ def local_trial(role: Literal["TEXT", "REVIEW"]):
     if not result:
         raise ValueError("没有取得完整回复，请检查本机服务、Token 上限和调用记录")
     return {"body": result}
+
+
+@app.post("/api/models/{role}/exercise")
+def model_exercise(role: Literal["TEXT", "REVIEW"], sample: exercise.Case):
+    return exercise.check(role, sample)
 
 
 class Config(BaseModel):
