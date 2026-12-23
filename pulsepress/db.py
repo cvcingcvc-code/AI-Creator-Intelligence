@@ -158,3 +158,24 @@ def init():
 
 vectors = table("article_vectors", "article:@articles rev:i model embedding:j", "article rev model")
 backgrounds = table("backgrounds", "asset:@visual_assets filename", "asset")
+
+# A check is one retrieval attempt, not a claim that every publisher is independent.
+source_checks = table(
+    "source_checks",
+    "source:@sources batch state code reason host status_code:i ms:i parsed:i qualified:i added:i repeated:i details:j",
+)
+observations = table(
+    "item_observations",
+    "item:@raw_items source:@sources url title summary published updated owner channel details:j",
+    "source url",
+)
+features = table(
+    "item_features",
+    "item:@raw_items identity text_key body_key cues:j",
+    "item",
+)
+sa.Index("ix_source_checks_batch", source_checks.c.batch)
+sa.Index("ix_source_checks_source_id", source_checks.c.source, source_checks.c.id)
+sa.Index("ix_features_identity", features.c.identity)
+sa.Index("ix_features_text", features.c.text_key)
+sa.Index("ix_features_body", features.c.body_key)

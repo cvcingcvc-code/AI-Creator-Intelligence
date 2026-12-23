@@ -1,0 +1,282 @@
+/* Full-history server filters and evidence inspection. */
+const radarDefault = () => ({
+  q: "",
+  industry: "",
+  category: "",
+  source: 0,
+  days: 0,
+  evidence: "",
+  order: "时间",
+  page: 1,
+});
+let radarFilter = radarDefault(),
+  radarData,
+  sourceStatus = "全部",
+  sourceQuery = "",
+  radarTab = "事件",
+  radarRequest = 0;
+const sourceStates = ["全部", "有数据", "待处理", "备用可用", "已停用"];
+const healthTone = (s) =>
+  ["正常", "未变化"].includes(s) ? "green" : s === "备用可用" ? "blue" : s === "失败" ? "pink" : "orange";
+const longDate = (s) => (s ? s.slice(0, 16).replace("T", " ") : "未标注");
+const selectedOption = (value, name, current) =>
+  `<option value="${esc(value)}" ${String(value) === String(current) ? "selected" : ""}>${esc(name)}</option>`;
+const optionsFor = (id, label, values, current) =>
+  `<select id="${id}" aria-label="${esc(label)}">${values.map((x) => (Array.isArray(x) ? selectedOption(x[0], x[1], current) : selectedOption(x, x, current))).join("")}</select>`;
+const tabButton = (name, action, active) => btn(name, action, active ? "tab active" : "tab");
+
+function sourceSummary() {
+  const h = S.source_health;
+  return `<div class="sourcebar">
+ <div>${tabButton("聚合事件", "radarTab:事件", radarTab === "事件")}${tabButton("信息源管理", "radarTab:来源", radarTab === "来源")}</div>
+ <div class="actions">${btn(h.available + " / " + h.enabled + " 可用", "sourceFilter:有数据", "link")}
+ ${btn(h.publishers.length + " 个发布主体", "coverage", "link")}
+ ${btn(h.failed + " 失败", "sourceFilter:待处理", "link danger")}</div></div>`;
+}
+function filterTools() {
+  const f = radarFilter;
+  const types = ["新闻", "产品", "论文", "研究", "产业", "开源", "社区", "自定义", "检索"];
+  const input = `<input id="query" type="search" class="grow" aria-label="检索事件" maxlength="200" placeholder="检索中英文标题、摘要、行业或技术…" value="${esc(f.q)}">`;
+  return `<div id="radarFilters">
+ <div class="actions">${input}${btn("搜索", "search", "primary", "search")}${btn("重置", "radarReset", "link")}</div>
+ <div class="actions narrow">${optionsFor("industry", "行业", [["", "全部行业"], ...S.industries.map((s) => s.name)], f.industry)}
+ ${optionsFor("category", "类别", [["", "全部类别"], ...types], f.category)}
+ ${optionsFor("origin", "来源", [[0, "全部来源"], ...S.sources.map((s) => [s.id, s.name])], f.source)}
+ ${optionsFor("signal", "证据", [["", "全部证据"], "有原始出处", "有互动", "多条记录", "多方报道", "仅线索"], f.evidence)}
+ ${optionsFor(
+   "duration",
+   "日期",
+   [
+     [0, "所有日期"],
+     [1, "今天"],
+     [7, "近 7 天"],
+     [30, "近 30 天"],
+     [90, "近 90 天"],
+   ],
+   f.days,
+ )}
+ ${optionsFor(
+   "radarOrder",
+   "排序",
+   [
+     ["时间", "按资料时间"],
+     ["评分", "按选题评分"],
+     ["入库", "按入库时间"],
+   ],
+   f.order,
+ )}</div></div>`;
+}
+function radarPage() {
+  return (
+    sourceSummary() +
+    (radarTab === "事件" ? panel("", filterTools()) + `<div id="results">${radarRows()}</div>` : sourceManager())
+  );
+}
+function radarRows() {
+  const d = radarData;
+  if (!d) return panel("", blank("正在读取事件…"));
+  const pager = () =>
+    `<div class="actions">${d.page > 1 ? btn("上一页", "radarPage:" + (d.page - 1), "link") : ""}<small>${d.page} / ${d.pages}</small>${d.page < d.pages ? btn("下一页", "radarPage:" + (d.page + 1), "link") : ""}</div>`;
+  const body = d.items
+    .map((e) => {
+      const count = e.coverage?.observations || 1;
+      const score = btn(e.score + " 分", "topic:" + e.topic, "scoreBtn");
+      const attrs = [
+        e.attribution,
+        e.listed ? "索引标注 " + e.listed : null,
+        e.time_label ? e.time_label + " " + longDate(e.time) : "发布时间未标注",
+      ].filter(Boolean);
+      return `<article class="item radaritem"><div class="spread"><div class="grow"><div class="sub">${tag(e.category, "blue")}${tag(e.tags[0], "green")}<span>${esc(e.source)}</span>${count > 1 ? tag(count + " 条出处", "purple") : ""}</div>
+   ${btn(e.title, "topic:" + e.topic, "title")}</div>${score}</div>
+   ${e.title_zh ? sub("索引译名 · " + e.title_zh) : ""}
+   ${e.summary !== e.title ? sub(e.summary.slice(0, 200) + (e.summary.length > 200 ? "…" : "")) : ""}
+   <div class="sub">${esc(attrs.join(" · "))}${e.origin ? link("来源", e.origin) : ""}${e.attention !== "数据不足" ? tag(e.attention.split(" · ")[0], "orange") : ""}</div></article>`;
+    })
+    .join("");
+  return panel(
+    "检索到 " + d.total + " 个事件",
+    body ? body + `<div class="endnav">${pager()}</div>` : blank("没有匹配事件，可尝试缩短关键词或重置筛选"),
+    pager(),
+    "radar",
+  );
+}
+async function loadRadar() {
+  const request = ++radarRequest,
+    params = new URLSearchParams(radarFilter);
+  const result = await api("radar?" + params.toString());
+  if (request !== radarRequest || page !== 1) return;
+  radarData = result;
+  radarFilter.page = result.page;
+  if ($("#results")) $("#results").innerHTML = radarRows();
+}
+function sourceManager() {
+  const h = S.source_health;
+  const overview = `<div class="metrics">${[
+    ["主地址有数据", h.direct],
+    ["备用有数据", h.fallback],
+    ["无匹配", h.empty],
+    ["失败 / 限流", h.failed],
+  ]
+    .map(([k, v]) => `<div><strong>${v}</strong><small>${k}</small></div>`)
+    .join("")}</div>`;
+  return panel(
+    "当前订阅",
+    overview +
+      sub("同一机构的项目和登记渠道合并计数。新闻索引、周报和产品目录只作为线索。") +
+      `<div class="actions sourcefilters"><input id="sourceQuery" aria-label="筛选来源" type="search" placeholder="搜索机构、域名、来源…" value="${esc(sourceQuery)}">${optionsFor("sourceStatus", "连接状态", sourceStates, sourceStatus)}${btn("添加订阅", "entry", "", "plus")}</div><div id="sourceList">${sourceRows()}</div>`,
+    btn("查看计数依据", "coverage", "link"),
+    "radar",
+  );
+}
+function sourceRows() {
+  const q = sourceQuery.trim().toLowerCase();
+  const selected = S.sources.filter((s) => {
+    const ok = s.enabled && s.count > 0 && ["正常", "备用可用", "未变化"].includes(s.status);
+    return (
+      (!q || [s.name, s.owner, s.primary_host, s.category].join(" ").toLowerCase().includes(q)) &&
+      (sourceStatus === "全部" ||
+        (sourceStatus === "有数据" && ok) ||
+        (sourceStatus === "待处理" && s.enabled && !ok) ||
+        (sourceStatus === "备用可用" && ok && s.check?.fallback) ||
+        (sourceStatus === "已停用" && !s.enabled))
+    );
+  });
+  return (
+    sub(selected.length + " 个订阅") +
+    (selected
+      .map((s) => {
+        const state = s.enabled ? s.status : "已停用";
+        return `<div class="item srcrow"><div>${btn(s.name, "diagnose:" + s.id, "title")}<div class="sub">${esc(s.owner)} · ${esc(s.attribution)} · ${esc(s.primary_host)}${s.leads ? tag("间接线索 " + s.leads, "purple") : ""}</div></div>
+    <div>${tag(state, healthTone(state))} ${s.enabled && s.count ? esc(s.count) + " 条" : ""}
+    ${sub((s.error || s.check?.host || "等待检测") + " · " + stamp(s.checked))}</div>
+    <div class="actions">${btn("详情", "diagnose:" + s.id, "link")}${btn(s.enabled ? "停用" : "启用", "toggle:" + s.id, "link")}</div></div>`;
+      })
+      .join("") || blank("没有匹配来源"))
+  );
+}
+function showCoverage() {
+  const h = S.source_health;
+  show(
+    "发布主体与下载渠道",
+    panel(
+      "可归属发布主体 · " + h.publishers.length,
+      sub(
+        "合并同一机构的多个项目，排除二次聚合、索引、目录和自定义订阅。数量反映覆盖范围。每个事件仍需单独核对证据。",
+      ) +
+        `<div class="sub">${h.publishers.map((x) => tag(x, "green")).join("")}</div>` +
+        sub("最近 30 天有明确发布日期的主体 " + h.recent_publishers.length + " 个。只标有更新时间的不计入。"),
+    ) +
+      panel("实际下载主机 · " + h.hosts.length, h.hosts.map((x) => row(esc(x))).join("")) +
+      panel(
+        "来源类别",
+        Object.entries(h.categories)
+          .map(([k, v]) => kv(k, v + " 个订阅"))
+          .join(""),
+      ),
+  );
+}
+async function showCheck(id) {
+  const s = item("sources", id),
+    [logs, leads] = await Promise.all([
+      api("source/" + id + "/checks"),
+      s.leads ? api("source/" + id + "/leads") : [],
+    ]);
+  const c = logs[0] || {};
+  const attempts = (c.attempts || [])
+    .map((a) =>
+      row(
+        esc(a.host) +
+          sub((a.error === "proxy_denied" ? "代理拒绝连接" : a.error || "收到响应") + " · " + (a.ms ?? 0) + " ms"),
+        tag(a.http || "未连接", a.error ? "pink" : "green"),
+      ),
+    )
+    .join("");
+  const actions = `<div class="actions">${s.enabled && s.kind !== "search" ? btn("单独复测", "recheck:" + id, "primary", "refresh") : ""}${btn("查看该源事件", "fromSource:" + id)}${btn(s.enabled ? "停用" : "启用", "toggle:" + id, "link")}</div>`;
+  show(
+    s.name + " · 连接详情",
+    panel(
+      "主地址",
+      link(s.primary_host, s.url) +
+        sub(s.owner + " · " + s.category + " · " + s.attribution) +
+        sub((s.error || s.status) + (c.retry_after ? " · 可重试时间 " + c.retry_after : "")) +
+        actions,
+      tag(s.status, healthTone(s.status)),
+    ) +
+      panel(
+        "最近读取路径",
+        attempts +
+          `<div class="sub">${(c.samples || []).map((u, i) => link("样本 " + (i + 1), u)).join("")}</div>`,
+        tag(c.route || "待检测"),
+      ) +
+      (leads.length
+        ? panel(
+            "其他渠道收录的相关线索",
+            sub(
+              "历史共 " + s.leads + " 个链接，以下最多展示 10 条。取自其他目录，主地址可用性和原文仍需单独核对。",
+            ) +
+              leads
+                .map((v) =>
+                  row(
+                    link(v.title, v.url) + sub(v.name + " · " + longDate(v.updated)),
+                    v.topic ? btn("查看事件", "topic:" + v.topic, "link") : "",
+                  ),
+                )
+                .join(""),
+          )
+        : "") +
+      panel(
+        "检测记录",
+        logs
+          .map((l) =>
+            row(
+              esc(longDate(l.created) + " · " + l.state) + sub((l.reason || l.host) + " · " + l.ms + " ms"),
+              esc(l.qualified + " 条 / 新增 " + l.added),
+            ),
+          )
+          .join(""),
+      ),
+  );
+}
+function citationList(refs, note) {
+  const lines = refs
+    .map((r) => {
+      const result = note?.evidence.find((e) => e.id === r.id);
+      const time = r.published
+        ? "发布 " + longDate(r.published)
+        : r.time_label && r.time_hint
+          ? r.time_label + " " + longDate(r.time_hint)
+          : "发布时间未标注";
+      const via = r.via ? link("读取依据", r.via) : "";
+      const cited = (r.citations || []).map((u, i) => link("引文 " + (i + 1), u)).join("");
+      return row(
+        `<div class="sub">${tag(r.channel, r.original ? "green" : "blue")}${esc(r.name)} · ${esc(r.owner)}</div>` +
+          link(r.title, r.url) +
+          (r.listed_source ? sub("索引标注来源 · " + r.listed_source) : "") +
+          sub(r.excerpt) +
+          sub(time + " · 采集 " + longDate(r.created)) +
+          sub("归并依据 · " + r.reason) +
+          `<div class="sub">${via}${cited}</div>` +
+          sub(result?.status || r.status),
+      );
+    })
+    .join("");
+  const extra = (note?.evidence || [])
+    .filter((v) => !v.id)
+    .map((r) => row(link(r.name, r.url) + sub(r.status) + sub(r.excerpt)))
+    .join("");
+  return lines + extra;
+}
+document.addEventListener("input", (event) => {
+  if (event.target.id === "sourceQuery") {
+    sourceQuery = event.target.value;
+    $("#sourceList").innerHTML = sourceRows();
+  }
+});
+document.addEventListener("change", (event) => {
+  if (event.target.id === "sourceStatus") {
+    sourceStatus = event.target.value;
+    $("#sourceList").innerHTML = sourceRows();
+  }
+  if (event.target.closest("#radarFilters") && event.target.matches("select"))
+    action("search").catch((e) => toast(e.message));
+});

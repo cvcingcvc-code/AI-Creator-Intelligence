@@ -1,0 +1,337 @@
+"""Transparent eight-part scoring. Interest is never inferred from mentions or syndication."""
+
+import math
+import re
+from collections import defaultdict
+from datetime import datetime
+
+import sqlalchemy as sa
+
+import db as d
+import evidence
+from correlate import cues, norm
+from ingest import term_rx
+
+LABELS = ["时效性", "来源可信度", "真实关注度", "知识增量", "实用价值", "定位匹配", "视觉潜力", "差异化"]
+
+
+def recency(ref, clock):
+    stamp = ref["published"] or ref["time_hint"]
+    if not stamp:
+        return 0, "缺少原始发布时间", None
+    day_only = len(stamp) == 10
+    at = datetime.fromisoformat(stamp)
+    age = (clock.date() - at.date()).days if day_only else (clock - at).total_seconds() / 86400
+    label = (
+        (ref["time_label"] or "发布日期")
+        if not ref["published"] or ref["time_label"] == "教程日期"
+        else "发布日期"
+    )
+    context = f"{label} {stamp}"
+    if age < 0:
+        return 0, context + " · 日期在未来，待核对", None
+    if ref["published"]:
+        return max(0, 1 - age / 21), context + (" · 精确到日" if day_only else ""), age
+    # Recency of a feed update is weaker evidence than the publication of the work itself.
+    cap = 0.55 if ref["time_label"] == "条目更新时间" else 0.25
+    return cap * max(0, 1 - age / 21), context + f" · 非原始发布日期，权重上限 {cap:.0%}", age
+
+
+def attention(refs):
+    signals = []
+    for ref in refs:
+        val = ref["heat"]
+        if not isinstance(val, int) or val < 0:
+            continue
+        if ref["kind"] == "github" and ref["metric"] == "GitHub 版本表态数":
+            label = "GitHub 版本表态"
+            base = 50
+        elif ref["kind"] == "hn" and ref["metric"] == "Hacker News 积分":
+            label = "Hacker News 积分"
+            base = 300
+        else:
+            continue
+        score = min(1, math.log1p(val) / math.log1p(base))
+        signals.append((score, f"{label} {val} · 对数计分，{base} 封顶", ref))
+    if not signals:
+        return 0, "数据不足", []
+    signals.sort(key=lambda x: -x[0])
+    return (
+        signals[0][0],
+        "、".join(s[1] for s in signals[:3])
+        + (" · 同一事件取最高值" if len(signals) > 1 else " · 仅限此条目"),
+        [
+            dict(
+                value=r["heat"],
+                metric=r["metric"],
+                url=r["via"] if r["kind"] == "hn" else r["url"],
+                observed=r["observed"],
+            )
+            for _, _, r in signals
+        ],
+    )
+
+
+def release_info(ref):
+    version = ref["version"] or ""
+    is_preview = bool(
+        ref["prerelease"]
+        or re.search(
+            r"(?:nightly|preview|canary|alpha|beta|pre-release|(?:^|[\d.-])(?:rc|a|b|dev)\d+|latest$)",
+            version,
+            re.I,
+        )
+    )
+    return is_preview
+
+
+def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, clock):
+    lead = refs[0]
+    q, concept, steps, detail, case, risk, check = lesson
+    proof = evidence.coverage(refs)
+    text = " ".join(r["title"] + " " + r["excerpt"] for r in refs[:5])
+    matched = [term for term in follows if term_rx(norm(term)).search(norm(text))]
+    freshness, date_reason, age = recency(lead, clock)
+    attention_score, interest, signals = attention(refs)
+    preview = release_info(lead)
+    summary = lead["excerpt"]
+    informative = summary != lead["title"] and len(summary) >= 40
+    tokens = list(dict.fromkeys(k for r in refs for k in r["terms"] if k not in ("github", "开源")))[:5]
+    specific = concept != "证据核对"
+    tech_bonus = bool(tokens and informative)
+    knowledge = min(
+        1,
+        0.10
+        + 0.35 * informative
+        + 0.30 * specific
+        + 0.15 * tech_bonus
+        + 0.10 * bool(proof["primary"] and proof["candidates"]),
+    )
+    reasons = [
+        ("有独立摘要" if informative else "详情有限"),
+        ("技术切入点为" + concept if specific else "仅可做资料核对"),
+    ]
+    if tech_bonus:
+        reasons.append("匹配术语 " + "、".join(tokens))
+    if proof["primary"] and proof["candidates"]:
+        reasons.append("可对读媒体与原始说明")
+    actionable = specific and informative
+    utility = 0.9 if actionable else 0.55 if specific else 0.3
+    fit = 0.95 if matched else 0.8 if specific else 0.4
+    fit_reason = (
+        "命中 " + "、".join(matched)
+        if matched
+        else ("面向入门实践 · " + concept if specific else "技术关联有限")
+    )
+    if len(votes) >= 3:
+        fit = 0.8 * fit + 0.2 * sum(votes) / (5 * len(votes))
+        fit_reason += f" · {len(votes)} 次同源人工评分参与匹配"
+    novelty = 0 if written else 0.15 if previous else 0.72 if parent else 1
+    novelty_reason = (
+        "该事件已创作"
+        if written
+        else f"相同知识点曾在 {previous[:10]} 创作"
+        if previous
+        else "有历史版本可追踪"
+        if parent
+        else "历史无相同事件或已写知识点"
+    )
+    source_reason = f"{lead['name']} · {lead['channel']} · {proof['status']}"
+    trust = lead["trust"] / 15
+    if proof["candidates"] and (proof["primary"] or len(proof["candidates"]) > 1):
+        trust = min(1, trust + 1 / 15)
+        source_reason += " · 有其他报道可对读"
+    dimensions = [
+        (freshness, date_reason),
+        (trust, source_reason),
+        (attention_score, interest),
+        (knowledge, " · ".join(reasons)),
+        (utility, case if specific else "尚无足够信息设计针对性用例"),
+        (fit, fit_reason),
+        (0.9 if actionable else 0.5, steps),
+        (novelty, novelty_reason),
+    ]
+    parts = [
+        dict(label=label, score=min(limit, max(0, round(limit * part))), max=limit, reason=reason)
+        for label, limit, (part, reason) in zip(LABELS, weights, dimensions, strict=True)
+    ]
+    exclusion = []
+    if not lead["eligible"]:
+        exclusion.append("只有间接线索")
+    if age is None or age > 45:
+        exclusion.append("缺少近期时间证据")
+    if not informative:
+        exclusion.append("说明信息有限")
+    if not specific:
+        exclusion.append("缺少具体技术切入点")
+    if preview:
+        exclusion.append("预览版或滚动版本")
+    tags = list(dict.fromkeys(tag for r in refs for tag in r["tags"]))
+    companies = sorted({r["owner"] for r in refs if r["eligible"]})
+    anchors = cues(lead["title"])
+    if anchors["uncertain"]:
+        exclusion.append("含未确认表述")
+    analysis = dict(
+        event=lead["title"],
+        source=lead["name"],
+        attribution=lead["channel"],
+        category=lead["category"],
+        region=lead["region"],
+        language="中文" if re.search(r"[\u4e00-\u9fff]", lead["title"].replace(" 发布 ", "")) else "英文",
+        attention=interest,
+        signals=signals,
+        sentiment="缺少可核实的评论样本，无法判断整体倾向",
+        controversy="暂无可验证争议",
+        reasoning="编辑推断 · " + risk,
+        impact=case,
+        field="、".join(tags),
+        technology=concept,
+        steps=steps,
+        check=check,
+        matched=matched,
+        suitable=not exclusion,
+        reasons=exclusion,
+        coverage=proof,
+        owners=companies,
+        terms=tokens,
+        platform="公众号可展开原理与限制，小红书可拆解操作和误区"
+        if not exclusion
+        else "建议先核对 · " + "、".join(exclusion),
+        written=bool(written),
+        previous=previous,
+        time=lead["published"] or lead["time_hint"],
+        time_label="发布时间" if lead["published"] else lead["time_label"],
+        origin=lead["url"],
+    )
+    return analysis, parts, tags
+
+
+def families(grouped):
+    chains = defaultdict(list)
+    for event, rows in grouped.items():
+        lead = rows[0]
+        identity = lead["identity"]
+        if identity.startswith("release:") and (when := lead["published"] or lead["time_hint"]):
+            name = identity.split(":", 2)[1]
+            prefix = (lead["version"] or "").partition("==")
+            if prefix[1]:
+                name += "/" + prefix[0]
+            elif "/" in prefix[0]:
+                name += "/" + prefix[0].split("/")[0]
+            chains[name].append((when, event))
+    parents = {}
+    for versions in chains.values():
+        parent = None
+        for _, eid in sorted(versions):
+            parents[eid] = parent
+            parent = eid
+    return parents
+
+
+def analyze(lesson_for):
+    with d.engine.begin() as c:
+        clock = datetime.now(d.TZ)
+        cfg = d.config(c)
+        follows = [k["word"] for k in d.rows(c, d.keywords) if k["kind"] != "黑名单"]
+        grouped = evidence.references(c)
+        parents = families(grouped)
+        topics = {t["event"]: t for t in d.rows(c, d.topics)}
+        events = {e["id"]: e for e in d.rows(c, d.events)}
+        cards = {k["topic"]: k for k in d.rows(c, d.cards)}
+        articles = {v["id"]: v for v in d.rows(c, d.articles)}
+        written = {a["topic"] for a in articles.values()}
+        prior = {}
+        for a in articles.values():
+            if a["topic"] in cards:
+                concept = cards[a["topic"]]["concept"]
+                prior[concept] = max(prior.get(concept, ""), a["created"])
+        by_topic = {t["id"]: eid for eid, t in topics.items()}
+        ratings = defaultdict(list)
+        for r in d.rows(c, d.feedback, d.feedback.c.rating.is_not(None)):
+            eid = by_topic[articles[r["article"]]["topic"]]
+            if eid in grouped:
+                ratings[grouped[eid][0]["name"]].append(r["rating"])
+        last_scores = sa.select(sa.func.max(d.scores.c.id)).group_by(d.scores.c.topic)
+        recent = {s["topic"]: s for s in d.rows(c, d.scores, d.scores.c.id.in_(last_scores))}
+        changed = 0
+        for eid, refs in grouped.items():
+            event = events[eid]
+            lead = refs[0]
+            lesson = lesson_for(lead)
+            topic = topics.get(eid)
+            tid = topic and topic["id"]
+            done = tid in written
+            if done and tid in cards:
+                old = cards[tid]
+                info = event["analysis"] or {}
+                lesson = (
+                    topic["angle"],
+                    old["concept"],
+                    info.get("steps", lesson[2]),
+                    old["explanation"],
+                    old["sample"],
+                    old["caution"],
+                    info.get("check", lesson[-1]),
+                )
+            angle, concept, _, detail, case, risk, _ = lesson
+            previous = prior.get(concept)
+            parent = parents.get(eid, event["parent"])
+            data, parts, tags = evaluate(
+                refs, lesson, cfg["weights"], follows, ratings[lead["name"]], done, previous, parent, clock
+            )
+            total = sum(p["score"] for p in parts)
+            updates = dict(analysis=data, tags=tags, parent=parent)
+            if not done:
+                updates["title"] = lead["title"]
+            if any(event[k] != v for k, v in updates.items()):
+                d.edit(c, d.events, eid, **updates)
+            target = dict(
+                angle=angle, score=total, stage="已创作" if done else topic["stage"] if topic else "待研究"
+            )
+            if not topic:
+                tid = d.add(c, d.topics, event=eid, **target)
+            elif any(topic[k] != v for k, v in target.items()):
+                d.edit(c, d.topics, tid, **target)
+            if tid not in recent or recent[tid]["parts"] != parts:
+                d.add(c, d.scores, topic=tid, parts=parts, total=total)
+                changed += 1
+            card = dict(concept=concept, explanation=detail, sample=case, caution=risk)
+            if tid not in cards:
+                d.add(c, d.cards, topic=tid, **card)
+            elif not done and any(cards[tid][k] != v for k, v in card.items()):
+                d.edit(c, d.cards, cards[tid]["id"], **card)
+        return f"已分析 {len(grouped)} 个事件，更新 {changed} 份评分"
+
+
+def ranked(c):
+    cfg = d.config(c)
+    out = []
+    # Writing one story removes the same lesson from the next automatic shortlist.
+    concepts = set(
+        c.scalars(sa.select(d.cards.c.concept).join(d.articles, d.articles.c.topic == d.cards.c.topic))
+    )
+    owners = defaultdict(int)
+    query = (
+        sa.select(d.topics, d.events.c.analysis)
+        .join(d.events, d.events.c.id == d.topics.c.event)
+        .where(d.topics.c.score >= cfg["minimum"], d.topics.c.stage != "已创作")
+        .order_by(d.topics.c.score.desc(), d.events.c.updated.desc(), d.topics.c.id.desc())
+    )
+    more = []
+    for row in c.execute(query).mappings():
+        topic = dict(row)
+        info = topic.pop("analysis")
+        if not info or not info["suitable"] or info["technology"] in concepts:
+            continue
+        if cfg["language"] != "全部" and info.get("language") != cfg["language"]:
+            continue
+        if cfg["region"] != "全球" and info.get("region") != cfg["region"]:
+            continue
+        concepts.add(info["technology"])
+        owner = next(iter(info.get("owners") or []), info["source"])
+        owners[owner] += 1
+        if info.get("previous") or owners[owner] > 2:
+            more.append(topic)
+        else:
+            out.append(topic)
+    return (out + more)[: cfg["limits"][0]]

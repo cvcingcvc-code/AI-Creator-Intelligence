@@ -876,3 +876,128 @@ pre {
 input[type="file"] {
   font-size: 12px;
 }
+.sourcebar,
+.metrics,
+.endnav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.sourcebar {
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.tab {
+  background: transparent;
+  color: var(--muted);
+  padding: 10px 12px;
+  border: none;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.tab.active {
+  color: var(--blue);
+  border-color: var(--blue);
+  font-weight: 650;
+}
+.metrics {
+  margin: 8px 0 12px;
+  justify-content: flex-start;
+  gap: 38px;
+}
+.metrics strong {
+  font-size: 23px;
+  display: block;
+}
+.narrow,
+.sourcefilters {
+  margin-top: 14px;
+}
+.narrow select {
+  width: auto;
+  min-width: 0;
+  flex: 1 1 130px;
+  max-width: 260px;
+}
+.sourcefilters input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.sourcefilters select {
+  width: auto;
+}
+.radaritem .title {
+  margin-top: 7px;
+  font-weight: 620;
+}
+.radaritem p {
+  line-height: 1.7;
+  max-width: 86ch;
+  margin-top: 6px;
+}
+.radaritem .sub {
+  margin: 3px 0;
+}
+.radaritem p + .sub {
+  margin-top: 8px;
+}
+.scoreBtn {
+  color: var(--blue);
+  background: var(--tint);
+  border: 1px solid transparent;
+  font-weight: 650;
+}
+.srcrow {
+  display: grid;
+  gap: 16px;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+}
+.srcrow .sub {
+  margin-top: 0;
+}
+.endnav {
+  justify-content: center;
+  margin-top: 12px;
+}
+@media (max-width: 740px) {
+  .sourcebar {
+    gap: 6px;
+    padding-bottom: 6px;
+    border: 0;
+  }
+  .srcrow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .srcrow > div:nth-child(2) {
+    grid-area: 2/1/3/3;
+  }
+  .narrow select {
+    flex-basis: calc(50% - 4px);
+  }
+  #radarFilters input {
+    min-width: 120px;
+  }
+  .metrics {
+    gap: 14px;
+  }
+  .metrics strong {
+    font-size: 20px;
+  }
+  .metrics small {
+    font-size: 11px;
+  }
+  .sourcebar .actions {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .sourcebar .link {
+    font-size: 12px;
+  }
+  .radaritem .scoreBtn {
+    padding: 4px 7px;
+  }
+}

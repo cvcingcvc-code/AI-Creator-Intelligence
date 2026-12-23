@@ -16,6 +16,7 @@ import visuals
 PLANS = {
     "今日工作流": ["采集", "分析", "研究", "创作", "配图", "审核", "整理"],
     "全网检索": ["采集", "分析"],
+    "来源复测": ["来源复测", "分析"],
     "分析": ["分析"],
     "研究": ["分析", "研究"],
     "创作": ["创作"],
@@ -133,7 +134,9 @@ def produce():
 
 def stage(name, p):
     if name == "采集":
-        return collector.collect()
+        return collector.collect(checkpoint=checkpoint)
+    if name == "来源复测":
+        return collector.collect(source_id=p["source"], force=True, checkpoint=checkpoint)
     if name == "分析":
         return ed.analyze()
     if name == "研究":

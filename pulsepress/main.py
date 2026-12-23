@@ -11,7 +11,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
@@ -19,10 +19,13 @@ from pydantic import BaseModel, Field, model_validator
 import collector
 import db as d
 import editorial as ed
+import evidence
 import exports
 import jobs
 import models
+import monitor
 import optimizer
+import radar
 import visuals
 import wechat
 
@@ -103,7 +106,7 @@ def require(c, table, key):
 
 
 @app.get("/api/state")
-def state():
+def state(compact: bool = False):
     with d.engine.connect() as c:
         cfg = d.config(c)
         clock = datetime.now(d.TZ)
@@ -119,10 +122,9 @@ def state():
         data = {
             t.name: d.rows(c, t, order=t.c.id.desc(), limit=n)
             for t, n in [
-                (d.sources, None),
                 (d.industries, None),
                 (d.keywords, None),
-                (d.raw, 600),
+                (d.raw, 0 if compact else 600),
                 (d.events, 600),
                 (d.topics, 600),
                 (d.articles, 300),
@@ -137,6 +139,26 @@ def state():
                 (d.history, 10),
             ]
         }
+        ranked = ed.ranked(c)
+        # Keep the candidate list navigable even when an older story gains attention.
+        ids = {v["id"] for v in data["events"]}
+        missing = {t["event"] for t in ranked} - ids
+        if missing:
+            data["events"].extend(d.rows(c, d.events, d.events.c.id.in_(missing)))
+        if compact:
+            for e in data["events"]:
+                e["analysis"] = {
+                    k: (e["analysis"] or {}).get(k) for k in ("source", "reasoning", "attention")
+                }
+                e.pop("signature", None)
+            data["articles"] = [
+                {k: v[k] for k in ("id", "topic", "platform", "title", "state", "updated", "rev")}
+                for v in data["articles"]
+            ]
+            for n in data["research_notes"]:
+                n["evidence"] = [{k: n["evidence"][0][k] for k in ("name", "status")}]
+                n.pop("findings", None)
+        sources = monitor.metadata(c)
         profiles = [
             dict(id=v["id"], name=v["name"], prefs=v["prefs"])
             for v in d.rows(c, d.styles, order=d.styles.c.id.desc(), limit=30)
@@ -144,24 +166,76 @@ def state():
         return dict(
             **data,
             counts=counts,
+            sources=sources,
+            source_health=monitor.overview(sources),
+            intelligence=radar.stats(c),
             profiles=profiles,
             wechat=wechat.configured(),
             report=optimizer.report(c),
             config=cfg,
             now=d.now(),
             next=next_run,
-            ranked=ed.ranked(c),
+            ranked=ranked,
             models={role: bool(models.options(role)) for role in ["TEXT", "REVIEW", "IMAGE", "EMBED"]},
         )
+
+
+@app.get("/api/radar")
+def get_radar(
+    q: str = Query("", max_length=200),
+    industry: str = Query("", max_length=80),
+    category: str = Query("", max_length=24),
+    source: int = Query(0, ge=0),
+    days: int = Query(0, ge=0, le=3650),
+    evidence: str = Query("", max_length=20),
+    order: Literal["时间", "评分", "入库"] = "时间",
+    page: int = Query(1, ge=1),
+):
+    with d.engine.connect() as c:
+        return radar.matches(c, q, industry, category, source, days, evidence, order, page)
+
+
+@app.get("/api/source/{sid}/leads")
+def related_leads(sid: int):
+    with d.engine.connect() as c:
+        return monitor.leads(c, require(c, d.sources, sid))
+
+
+@app.get("/api/source/{sid}/checks")
+def source_checks(sid: int):
+    with d.engine.connect() as c:
+        require(c, d.sources, sid)
+        records = d.rows(c, d.source_checks, d.source_checks.c.source == sid, d.source_checks.c.id.desc(), 12)
+        return [
+            {k: v for k, v in r.items() if k != "details"}
+            | {
+                k: r["details"].get(k)
+                for k in ("primary", "attempts", "retry_after", "route", "samples", "newest")
+            }
+            for r in records
+        ]
+
+
+@app.post("/api/source/{sid}/check")
+def source_check(sid: int):
+    with d.engine.connect() as c:
+        src = require(c, d.sources, sid)
+        if not src["enabled"] or src["kind"] == "search":
+            raise ValueError("只能单独检测已启用的公开来源")
+    return {"id": jobs.enqueue("来源复测", dict(source=sid)), "message": "已安排来源复测"}
 
 
 @app.get("/api/topic/{tid}")
 def get_topic(tid: int):
     with d.engine.connect() as c:
         t = require(c, d.topics, tid)
+        event = require(c, d.events, t["event"])
+        parent = d.one(c, d.topics, event=event["parent"]) if event["parent"] else None
         return dict(
             topic=t,
-            event=require(c, d.events, t["event"]),
+            citations=evidence.references(c, t["event"])[t["event"]],
+            parent=parent,
+            event=event,
             score=d.rows(c, d.scores, d.scores.c.topic == tid, d.scores.c.id.desc(), 1)[0],
             refs=d.rows(c, d.raw, d.raw.c.event == t["event"]),
             note=d.one(c, d.notes, topic=tid),
@@ -178,6 +252,8 @@ class Job(BaseModel):
 @app.post("/api/run")
 def run(data: Job):
     params = {}
+    if data.kind == "来源复测":
+        raise ValueError("请选择要检测的信息源")
     if data.kind.startswith("指定"):
         with d.engine.connect() as c:
             require(c, d.topics, data.topic)

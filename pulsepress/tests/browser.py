@@ -37,6 +37,9 @@ def start(path):
         PULSE_DATA=str(path),
         PULSE_PASSWORD="",
         PULSE_DATABASE_URL="",
+        PULSE_ENABLE_PAID="",
+        PULSE_ENABLE_LOCAL="",
+        SEARCH_API_KEY="",
         WECHAT_SECRET="",
         WECHAT_APPID="",
         TEXT_API_KEY="",
@@ -64,6 +67,83 @@ def wait_for_run(kind):
         assert not jobs or jobs[0]["status"] != "失败", jobs[0]
         time.sleep(1)
     raise TimeoutError(kind)
+
+
+def radar_checks(page, click, state):
+    health = state["source_health"]
+    assert len(health["publishers"]) >= 15, health
+    print(
+        "verified publishers",
+        len(health["publishers"]),
+        "hosts",
+        len(health["hosts"]),
+        "subscriptions",
+        health["available"],
+    )
+    assert health["available"] == health["direct"] + health["fallback"]
+    assert health["available"] + health["empty"] + health["failed"] == health["enabled"]
+    assert state["intelligence"]["total"] == len(state["events"])
+    click("go:1")
+    expect(page.locator("#results article")).to_have_count(20)
+    click("radarPage:2")
+    expect(page.locator("#results").get_by_text("2 / ", exact=False).first).to_be_visible()
+    page.locator("#category").select_option("论文")
+    expect(page.locator("#results article").first).to_contain_text("论文")
+    page.screenshot(path=ART / "radar.png")
+    click("radarReset")
+    page.locator("#query").fill("Claude Code")
+    click("search")
+    expect(page.locator("#results")).to_contain_text("Claude Code")
+    expect(page.locator("#query")).to_have_value("Claude Code")
+    page.locator("#signal").select_option("多条记录")
+    expect(page.locator("#results article").first).to_contain_text("条出处")
+    page.locator("article button.title").first.click()
+    expect(page.locator("dialog")).to_contain_text("归并依据")
+    expect(page.locator("dialog")).to_contain_text("同")
+    page.screenshot(path=ART / "event.png")
+    click("close")
+    click("coverage")
+    expect(page.locator("dialog")).to_contain_text("实际下载主机")
+    click("close")
+    click("radarTab:来源")
+    expect(page.locator("#sourceList .srcrow")).to_have_count(len(state["sources"]))
+    page.screenshot(path=ART / "sources.png")
+    page.fill("#sourceQuery", "Hugging Face")
+    target = next(s for s in state["sources"] if s["name"] == "Hugging Face")
+    click("diagnose:" + str(target["id"]))
+    expect(page.locator("dialog")).to_contain_text("最近读取路径")
+    if target["leads"]:
+        expect(page.locator("dialog")).to_contain_text("其他渠道收录的相关线索")
+    if target["check"].get("fallback"):
+        expect(page.locator("dialog")).to_contain_text("官方备用渠道")
+    click("close")
+    page.fill("#sourceQuery", "Mistral AI SDK")
+    s = next(s for s in state["sources"] if s["name"] == "Mistral AI SDK")
+    sid = str(s["id"])
+    click("diagnose:" + sid)
+    before = len(read("source/" + sid + "/checks"))
+    click("recheck:" + sid)
+    wait_for_run("来源复测")
+    assert len(read("source/" + sid + "/checks")) == before + 1
+    assert read("source/" + sid + "/checks")[0]["qualified"] > 0
+    click("diagnose:" + sid)
+    click("fromSource:" + sid)
+    expect(page.locator("#results article").first).to_contain_text("Mistral")
+    page.set_viewport_size({"width": 390, "height": 844})
+    click("radarTab:来源")
+    page.fill("#sourceQuery", "")
+    assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
+    expect(page.locator("#toast")).not_to_have_class("visible")
+    page.screenshot(path=ART / "sources-mobile.png")
+    click("diagnose:" + sid)
+    assert page.locator("dialog").evaluate("e=>e.scrollWidth<=e.clientWidth")
+    click("close")
+    click("radarTab:事件")
+    click("radarReset")
+    expect(page.locator("#results article")).to_have_count(20)
+    assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
+    page.screenshot(path=ART / "radar-mobile.png")
+    page.set_viewport_size({"width": 1440, "height": 980})
 
 
 def test_live(b):
@@ -104,6 +184,7 @@ def test_live(b):
     assert len(urls) - len(first) <= 10
     print("unique", len(first), len(urls), flush=True)
     page.reload(wait_until="networkidle")
+    radar_checks(page, click, state)
     for i in range(14):
         click(f"go:{i}")
         expect(page.locator("nav .active")).to_have_attribute("data-do", f"go:{i}")
@@ -176,6 +257,7 @@ def test_live(b):
     page.fill("#styleText", "如何读懂模型？")
     click("style")
     expect(page.locator("main")).to_contain_text("问句数")
+    expect(page.locator("#toast")).not_to_have_class("visible")
     page.set_viewport_size({"width": 390, "height": 844})
     for i in range(14):
         page.locator("#hamb").click()

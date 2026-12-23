@@ -2,22 +2,13 @@
 
 import os
 import secrets
-import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-tmp = tempfile.TemporaryDirectory()
-os.environ.update(
-    PULSE_DATA=tmp.name,
-    PULSE_DATABASE_URL="",
-    PULSE_PASSWORD="",
-    WECHAT_APPID="",
-    WECHAT_SECRET="",
-    PULSE_ENABLE_PAID="",
-)
 from fastapi.testclient import TestClient
+from testing import tmp
 
 import collector
 import db as d

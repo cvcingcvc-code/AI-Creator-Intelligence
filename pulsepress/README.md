@@ -14,6 +14,12 @@ python3.12 -m venv .venv
 
 网页使用同源静态 JS、CSS 和 SVG，省去 Windows 上安装 Node 和启动第二个服务。后端采用 FastAPI、SQLAlchemy、SQLite、Alembic、APScheduler、Pillow。
 
+## V0.2 情报增强
+
+打开「全球热点雷达」可按来源、类别、日期、互动证据检索历史事件。「信息源管理」支持逐个复测、查看最近 12 次连接记录和相关间接线索。主站失败、官方备用、第三方目录分开显示。公众号和小红书始终保留人工审核。
+
+用 `.venv/bin/python verify_sources.py --repeat 2` 从独立空库重测所有启用的内置信息源。追加 `--markdown test-results/probe.md` 可写本地报告，请先创建 test-results 目录。该命令不读取日常稿件，不调用付费接口。历史实测见 [逐个来源的结果与样本](SOURCE_REPORT.md)。
+
 ## 日常与开发
 
 - [第一次使用指南](第一次使用指南.md) · [部署与备份](DEPLOYMENT.md) · [测试报告](TEST_REPORT.md)

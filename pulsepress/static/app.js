@@ -30,6 +30,7 @@ const paths = {
   doc: "M5 3h10l4 4v14H5z M9 12h6M9 16h4M14 3v5h5",
   pie: "M10 3v11h11A9 9 0 1 1 10 3 M14 2v8h8a9 9 0 0 0-8-8Z",
   bolt: "M13 2 4 14h7l-1 8 10-13h-8Z",
+  plus: "M5 12h14 M12 5v14",
   copy: "M9 9h12v12H9z M15 5V3H3v12h2",
 };
 const pages = [
@@ -52,7 +53,7 @@ const names = Object.keys(paths),
   labels = ["时效性", "来源可信度", "真实关注度", "知识增量", "实用价值", "定位匹配", "视觉潜力", "差异化"];
 const daily = ["分析", "研究", "创作", "图文审核", "整理", "复盘"];
 const ic = (key, n = 18) =>
-  key
+  key && paths[key]
     ? `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`
     : "";
 const esc = (s) =>
@@ -83,7 +84,6 @@ let S,
   toastTimer,
   watching = false,
   filter = "",
-  industry = "全部行业",
   matches,
   localDraft;
 if (localStorage.getItem("theme") === "dark") document.body.classList.add("dark");
@@ -137,18 +137,14 @@ function topicRows(list) {
     .join("");
 }
 function distribution() {
-  const counts = Object.create(null);
-  S.events.forEach((e) => {
-    let key = e.tags[0];
-    counts[key] = (counts[key] || 0) + 1;
-  });
+  const counts = S.intelligence.industries;
   let list = Object.entries(counts).sort((a, b) => b[1] - a[1]);
   if (!list.length) return "";
   if (list.length > 6) list = [...list.slice(0, 5), ["其他", list.slice(5).reduce((n, v) => n + v[1], 0)]];
   const colors = ["#4566ed", "#23b9a2", "#9071ef", "#ffb34d", "#63bded", "#b6c4dd"];
   let n = 0;
-  const stops = list.map(([, v], i) => `${colors[i]} ${n}% ${(n += (v / S.events.length) * 100)}%`);
-  return `<div class="ring" style="background:conic-gradient(${stops})"><div><b>${S.events.length}</b><small>聚合事件</small></div></div><div class="legend">${list.map(([k, v], i) => `<label><i style="background:${colors[i]}"></i>${esc(k)}<b>${v}</b></label>`).join("")}</div>`;
+  const stops = list.map(([, v], i) => `${colors[i]} ${n}% ${(n += (v / S.intelligence.total) * 100)}%`);
+  return `<div class="ring" style="background:conic-gradient(${stops})"><div><b>${S.intelligence.total}</b><small>聚合事件</small></div></div><div class="legend">${list.map(([k, v], i) => `<label><i style="background:${colors[i]}"></i>${esc(k)}<b>${v}</b></label>`).join("")}</div>`;
 }
 function articles(list) {
   return list
@@ -181,10 +177,10 @@ function schedule() {
   );
 }
 function dashboard() {
-  const ok = S.sources.filter((s) => s.status === "正常" && s.enabled).length;
+  const ok = S.source_health.available;
   const count = (key) => S.counts[key];
   return (
-    `<div class="stats">${stat("radar", "blue", "今日采集", count("raw_items"), ok + " 个可用来源") + stat("bolt", "orange", "新增热点", count("events"), "高价值选题 " + S.ranked.filter((t) => t.score >= 75).length + " 个") + stat("doc", "green", "今日创作", count("articles"), "已生成 " + count("visual_assets") + " 张配图") + stat("review", "purple", "待审核稿件", pending().length, "已发布 " + S.publish_records.length + " 篇")}</div>` +
+    `<div class="stats">${stat("radar", "blue", "今日采集", count("raw_items"), ok + " 个订阅 · " + S.source_health.publishers.length + " 个发布主体") + stat("bolt", "orange", "新增热点", count("events"), "高价值选题 " + S.ranked.filter((t) => t.score >= 75).length + " 个") + stat("doc", "green", "今日创作", count("articles"), "已生成 " + count("visual_assets") + " 张配图") + stat("review", "purple", "待审核稿件", pending().length, "已发布 " + S.publish_records.length + " 篇")}</div>` +
     `<div class="grid">${panel("高价值选题", topicRows(S.ranked.slice(0, 5)) || blank("点击「执行今日工作流」开始采集与研究"), more(3), "bulb")}${panel("行业分布", distribution(), more(2, "分析"), "pie")}</div>
  <div class="grid">${panel("待审核草稿", articles(pending().slice(0, 4)), more(8), "review")}${panel("自动化任务", schedule(), more(12, "管理"), "clock")}</div>` +
     panel("近 7 日新增事件", trend() + sub("值得关注的争议 · 暂无充分公众评论样本，未推算舆情比例"), "", "trend")
@@ -194,49 +190,11 @@ function trend() {
   const days = Array.from({ length: 7 }, (_, i) =>
     new Date(Date.parse(S.now.slice(0, 10)) - (6 - i) * 86400000).toISOString().slice(0, 10),
   );
-  const values = days.map((day) => S.events.filter((e) => e.created.startsWith(day)).length);
+  const values = days.map((day) => S.intelligence.days[day] || 0);
   return `<div class="spread">${days.map((day, i) => `<div class="grow"><small>${day.slice(5)}</small><h3>${values[i]}</h3><div class="bar"><i style="width:${(100 * values[i]) / Math.max(...values, 1)}%"></i></div></div>`).join("")}</div>`;
 }
-function sources() {
-  return panel(
-    "公开信息源",
-    S.sources
-      .slice()
-      .reverse()
-      .map((s) =>
-        row(
-          link(s.name, s.url) +
-            sub(
-              (s.enabled ? s.status : "已停用") + " · " + (s.error || s.count + " 条") + " · " + stamp(s.checked),
-            ),
-          btn(s.enabled ? "停用" : "启用", "toggle:" + s.id, "link"),
-        ),
-      )
-      .join(""),
-    btn("添加订阅", "entry", "link"),
-  );
-}
-function feed() {
-  return (
-    S.raw_items
-      .filter(
-        (r) =>
-          (industry === "全部行业" || r.tags.includes(industry)) &&
-          (r.title + r.summary).toLowerCase().includes(filter.toLowerCase()),
-      )
-      .sort((a, b) => (b.published || "").localeCompare(a.published || ""))
-      .map((r) => {
-        const t = S.topics.find((t) => t.event === r.event);
-        return row(
-          `<h3>${link(r.title, r.url)}</h3>${sub(r.summary.slice(0, 140))}<div class="sub">${r.tags.map((v) => tag(v)).join("")}${esc(item("sources", r.source)?.name)} · ${stamp(r.published)}</div>`,
-          t ? btn(t.score + " 分", "topic:" + t.id, "link") : "",
-        );
-      })
-      .join("") || blank("没有匹配的情报")
-  );
-}
-function toolsRow(searchOnly = false) {
-  return `<div class="actions"><input id="query" class="grow" placeholder="${searchOnly ? "搜索历史标题、正文…" : "搜索标题与摘要…"}" value="${esc(filter)}">${searchOnly ? btn("语义检索", "semantic") : select("industry", ["全部行业", ...S.industries.map((x) => x.name)], industry)}${btn("搜索", "search", "", "search")}</div>`;
+function toolsRow() {
+  return `<div class="actions"><input id="query" class="grow" placeholder="搜索历史标题、正文…" value="${esc(filter)}">${btn("语义检索", "semantic")}${btn("搜索", "search", "", "search")}</div>`;
 }
 function gallery(list) {
   return list.length
@@ -290,7 +248,7 @@ function view() {
     case 0:
       return dashboard();
     case 1:
-      return `<div class="grid"><div>${panel("", toolsRow())}${panel("最新情报", `<div id="results">${feed()}</div>`)}</div>${sources()}</div>`;
+      return radarPage();
     case 2:
       return (
         `<div class="cols">${panel("主要行业分布", distribution())}${panel("新增趋势", trend() + sub("仅统计入库事件。版本互动不能代表公众态度，暂无足够样本。"))}</div>` +
@@ -399,7 +357,8 @@ function render() {
     view();
 }
 async function refresh() {
-  S = await api("state");
+  S = await api("state?compact=true");
+  if (page === 1 && radarTab === "事件") await loadRadar();
   render();
   if (S.agent_runs.some(inProgress)) watch();
 }
@@ -409,8 +368,12 @@ async function watch() {
   try {
     while (S.agent_runs.some(inProgress)) {
       await new Promise((r) => setTimeout(r, 1400));
-      S = await api("state");
+      S = await api("state?compact=true");
       if (page !== 13 && !modal.open && page !== 1 && page !== 10) render();
+    }
+    if (page === 1 && !modal.open) {
+      if (radarTab === "事件") await loadRadar();
+      else render();
     }
     const last = S.agent_runs[0];
     toast(last?.error || last?.kind + "已完成");
@@ -429,14 +392,13 @@ async function run(kind, topic, platform) {
 }
 
 async function topic(id) {
-  const { topic: t, event: e, score, refs, note, card } = await api("topic/" + id);
-  const former = S.topics.find((x) => x.event === e.parent);
+  const { topic: t, event: e, score, citations, note, card, parent: former } = await api("topic/" + id);
   show(
     "选题详情",
     panel(
       t.angle,
       sub(e.title) +
-        (former ? btn("上次进展 · " + item("events", e.parent)?.title, "topic:" + former.id, "link") : "") +
+        (former ? btn("上次进展 · " + former.angle, "topic:" + former.id, "link") : "") +
         `<div class="sub">${e.tags.map((x) => tag(x)).join("")}</div><br><div class="actions">${btn("研究原文", "research:" + id)}${btn("生成公众号文章", "write:" + id + ":微信", "primary")}${btn("生成小红书笔记", "write:" + id + ":小红书", "primary")}</div>`,
       tag(t.score + " / 100"),
     ) +
@@ -445,6 +407,10 @@ async function topic(id) {
    "事件分析",
    Object.entries({
      来源陈述: e.title,
+     证据状况: e.analysis.coverage?.status || "需复查旧记录",
+     信息类型: e.analysis.attribution,
+     企业与机构: e.analysis.owners?.join("、") || "缺少直接出处",
+     技术切入点: e.analysis.technology,
      关注证据: e.analysis.attention,
      公众观点: e.analysis.sentiment,
      潜在风险: e.analysis.reasoning,
@@ -454,7 +420,15 @@ async function topic(id) {
      .map(([k, v]) => row(`<b>${k}</b>` + sub(v)))
      .join(""),
  )}
- ${panel("来源与核验", refs.map((r) => row(link(r.title, r.url) + sub(r.summary) + sub("发布 " + stamp(r.published) + " · 采集 " + stamp(r.created)))).join("") + (note ? sub(note.evidence[0].status + " · " + note.findings["独立核验"]) : sub("尚未研究")))}</div></div>`,
+ ${panel("来源与核验", citationList(citations, note))}</div></div>` +
+      (note
+        ? panel(
+            "研究结论 · " + note.status,
+            Object.entries(note.findings)
+              .map(([k, v]) => row("<b>" + esc(k) + "</b>" + sub(v)))
+              .join(""),
+          )
+        : sub("尚未研究")),
   );
 }
 const downloads = (aid) =>
@@ -567,7 +541,11 @@ async function action(code) {
       page = +x;
       matches = null;
       filter = "";
-      industry = "全部行业";
+      radarFilter = radarDefault();
+      radarTab = "事件";
+      sourceQuery = "";
+      sourceStatus = "全部";
+      radarData = null;
       document.body.classList.remove("menu");
       closeModal();
       await refresh();
@@ -581,6 +559,46 @@ async function action(code) {
       break;
     case "run":
       await run(x);
+      break;
+    case "coverage":
+      showCoverage();
+      break;
+    case "diagnose":
+      await showCheck(x);
+      break;
+    case "recheck":
+      await changed("source/" + x + "/check", {});
+      break;
+    case "sourceFilter":
+      radarTab = "来源";
+      sourceStatus = x;
+      sourceQuery = "";
+      render();
+      break;
+    case "radarTab":
+      radarTab = x;
+      radarData = null;
+      render();
+      if (x === "事件") await loadRadar();
+      break;
+    case "fromSource":
+      closeModal();
+      radarTab = "事件";
+      radarFilter = { ...radarDefault(), source: +x };
+      radarData = null;
+      render();
+      await loadRadar();
+      break;
+    case "radarReset":
+      radarFilter = radarDefault();
+      radarData = null;
+      render();
+      await loadRadar();
+      break;
+    case "radarPage":
+      radarFilter.page = +x;
+      await loadRadar();
+      window.scrollTo(0, 0);
       break;
     case "research":
       await run("指定研究", +x);
@@ -693,25 +711,30 @@ async function action(code) {
         break;
       }
       if (page === 10 && filter.includes("热点")) {
-        let days = Number(filter.match(/(\d+)天/)?.[1] || 30),
-          q = filter.replace(/过去|最近|\d+天|有|哪些|热点|？/g, "");
-        const results = S.events.filter(
-          (e) =>
-            Date.parse(S.now) - Date.parse(e.updated) <= days * 86400000 &&
-            (e.title + e.tags.join("")).includes(q),
-        );
-        show(
-          "事件检索",
-          panel(
-            filter,
-            results.map((e) => row(esc(e.title) + sub(stamp(e.updated) + " · " + e.tags.join(" / ")))).join(""),
-          ),
-        );
+        const days = Math.min(3650, Number(filter.match(/(\d+)天/)?.[1] || 30));
+        radarFilter = {
+          ...radarDefault(),
+          q: filter.replace(/过去|最近|\d+天|有|哪些|热点|[？?]/g, "").trim(),
+          days,
+        };
+        radarTab = "事件";
+        radarData = null;
+        page = 1;
+        await refresh();
         break;
       }
       if (page === 1) {
-        industry = $("#industry").value;
-        $("#results").innerHTML = feed();
+        radarFilter = {
+          q: filter,
+          industry: $("#industry").value,
+          category: $("#category").value,
+          source: +$("#origin").value,
+          evidence: $("#signal").value,
+          days: +$("#duration").value,
+          order: $("#radarOrder").value,
+          page: 1,
+        };
+        await loadRadar();
       } else {
         matches = await api("search?q=" + encodeURIComponent(filter));
         render();

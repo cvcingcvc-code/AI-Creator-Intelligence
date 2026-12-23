@@ -5,7 +5,11 @@
 | 方法与路径 | 输入或用途 |
 |---|---|
 | GET /api/state | 最近事件、稿件、队列、配置和用量，不含凭证。工作台窗口为最近 600 条情报、300 篇文章、50 次执行。 |
-| GET /api/topic/{tid} | 事件、八维分、知识卡、证据和笔记 |
+| GET /api/topic/{tid} | 事件、八维分、知识卡、历史进展 parent、逐条出处 citations 和研究笔记 |
+| GET /api/radar | 全库分页检索，支持 q、industry、category、source、days、evidence、order、page。每页 20 个事件，按资料时间、入库或评分排序。 |
+| GET /api/source/{sid}/checks | 最近 12 次诊断、主地址错误、请求路径、公开样本和限流时间 |
+| GET /api/source/{sid}/leads | 最多 10 条二次目录中标记的相关线索，原文可用性另行确认 |
+| POST /api/source/{sid}/check | 复测一个已启用的公开来源并更新分析，遵守上游限流，拒绝付费搜索 |
 | POST /api/run | kind 为今日工作流、全网检索、分析、研究、创作、配图、批量审核、整理、复盘、备份、指定研究或指定创作。指定任务传 topic，创作再传 platform 为微信或小红书。返回任务 id。 |
 | POST /api/cancel/{jid} | 在下一检查点取消 |
 | GET、POST /api/article/{aid} | 读取稿件、图片、版本、HTML；修改需 rev、title、body、tags、comment |
@@ -23,3 +27,7 @@
 | POST /api/performance/{aid} | 仅对已回填作品提交真实指标键值，人工评分范围 0 至 5 |
 
 非成功状态包括 400 业务条件、401 身份、403 访问保护、404 记录不存在、409 版本冲突、422 格式错误。队列返回成功只表示已入队。最终状态和失败原因看 agent_runs。接口不支持代用户公开发布。
+
+状态接口支持 `?compact=true`，供网页刷新概览时使用，省略原始信息列表、文章全文和详细分析。source_health 分开统计订阅、正式发布主体、目录来源和主机。intelligence 是全库行业分布与近 7 日入库趋势。
+
+例子 `GET /api/radar?category=论文&days=30&order=评分&page=1`。检索条件「有互动」要求真实指标，「多条记录」包含同源与译文，「多方报道」只表示有多个来源主体。真实的事实确认仍由用户负责。

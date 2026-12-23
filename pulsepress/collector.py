@@ -1,45 +1,27 @@
-import hashlib
-import html
-import ipaddress
-import os
-import re
-import socket
-import ssl
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
-from difflib import SequenceMatcher
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+"""Bounded public collection with per-channel diagnostics, validators and provenance."""
 
-import feedparser
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+from urllib.parse import urlsplit
+from uuid import uuid4
+
 import httpx
 
+import channels
 import db as d
+from catalog import CATALOG, describe
+from catalog import PROJECTS as PROJECTS
+from channels import clean
+from correlate import digest
+from ingest import Store, backfill
+from ingest import classify as classify
+from monitor import latest
+from webread import TLS, Reader, ReadError
+from webread import get_bytes as get_bytes
+from webread import public_url as public_url
 
-PROJECTS = {
-    "Ollama": "ollama/ollama",
-    "Claude Code": "anthropics/claude-code",
-    "OpenAI Codex": "openai/codex",
-    "vLLM": "vllm-project/vllm",
-    "Transformers": "huggingface/transformers",
-    "Gemini CLI": "google-gemini/gemini-cli",
-    "OpenAI Python": "openai/openai-python",
-    "LangChain": "langchain-ai/langchain",
-    "AutoGen": "microsoft/autogen",
-    "Dify": "langgenius/dify",
-}
-FEEDS = {
-    "OpenAI": "openai.com/news/rss.xml",
-    "DeepMind": "deepmind.google/blog/rss.xml",
-    "Google AI": "blog.google/technology/ai/rss/",
-    "Microsoft AI": "blogs.microsoft.com/ai/feed/",
-    "NVIDIA": "blogs.nvidia.com/feed/",
-    "Hugging Face": "huggingface.co/blog/feed.xml",
-    "arXiv · AI": "rss.arxiv.org/rss/cs.AI",
-    "Product Hunt": "www.producthunt.com/feed",
-    "IT之家": "www.ithome.com/rss/",
-    "机器之心": "www.jiqizhixin.com/rss",
-    "量子位": "www.qbitai.com/feed",
-}
 CATEGORIES = {
     "大语言模型": "llm gpt gemini claude llama transformers model 模型",
     "AI Agent": "agent mcp tool-use claude-code codex 智能体",
@@ -62,102 +44,54 @@ CATEGORIES = {
     "AI 安全与隐私": "privacy security 安全 隐私",
     "AI 政策与行业变化": "policy regulation 政策 监管",
 }
-AI = re.compile(
-    r"\b(ai|llm\w*|gpt\w*|agentic|chatgpt|claude|deepseek|gemini|machine learning|copilot|openai|nvidia)\b|人工智能|模型|智能体|机器人|算力|生成式",
-    re.I,
-)
-TLS = ssl.create_default_context()
+
+EXTRA = {
+    "大语言模型": "qwen deepseek foundation~model chatgpt language~models mistral inference 大语言模型 文心 千问",
+    "AI Agent": "agents agentic tool~use 多智能体 工具调用 agentscope browser~use",
+    "AI 编程": "developer debug 软件开发 代码 编码 context~window testing programming",
+    "AI 搜索与 GEO": "rerank vector database 向量 检索 引用 qdrant milvus weaviate llamaindex",
+    "AI 自动化": "workflow pipeline mlflow 工作流 编排 自动化",
+    "人工智能基础知识": "evaluation fine-tuning fine~tuning loss diffusion architecture pretraining 评测 训练 微调 量化",
+    "开源项目": "open~source open-source open~weights pytorch",
+    "GPU 与算力": "inference tensor kernel sglang accelerator 显存 加速 推理 计算 显卡",
+    "机器人与具身智能": "humanoid embodied autonomy navigation 机械臂 人形 物理智能 自动驾驶",
+    "AI 硬件": "accelerator device edge~ai wearable sensor 传感器 眼镜 端侧",
+    "AI 医疗": "clinical medicine diagnostic healthcare patient 诊断 临床 药物",
+    "AI 教育": "school education learning~assistant teach teacher 学校 老师 学生",
+    "AI 金融": "financial fintech payment insurance 支付 保险 银行 财报",
+    "AI 工业制造": "industrial factory production~line 工厂 产线",
+    "AI 文旅": "hotel museum 旅游 文博 酒店",
+    "AI 电商": "commerce retail 电商 零售 购物",
+    "AI 办公": "assistant meeting excel slides ocr 会议 文档 表格",
+    "AI 创业与商业化": "investment acquisition valuation 投资 并购 初创 收购 商业化",
+    "AI 安全与隐私": "safety guardrails alignment responsible~ai 风险 防护 对齐",
+    "AI 政策与行业变化": "regulatory law governance 治理 标准 法规 合规",
+}
 
 
 def seed(c):
-    sources = [
-        (k, f"https://api.github.com/repos/{v}/releases?per_page=10", "github", 14)
-        for k, v in PROJECTS.items()
-    ]
-    sources += [
-        (k, "https://" + v, "rss", 9 if k in ("Product Hunt", "IT之家", "机器之心", "量子位") else 13)
-        for k, v in FEEDS.items()
-    ]
-    sources += [
-        ("Hacker News", "https://hn.algolia.com/api/v1/search?query=LLM&tags=story", "hn", 8),
-        ("Anthropic News", "https://www.anthropic.com/news", "news", 14),
-    ]
-    for name, url, kind, trust in sources:
-        if not d.one(c, d.sources, url=url):
+    known = {s["url"] for s in d.rows(c, d.sources)}
+    for spec in CATALOG.values():
+        if spec.url not in known:
             d.add(
                 c,
                 d.sources,
-                name=name,
-                url=url,
-                kind=kind,
-                trust=trust,
-                enabled=True,
-                status="未检测",
+                name=spec.name,
+                url=spec.url,
+                kind=spec.kind,
+                trust=spec.trust,
+                enabled=spec.enabled,
+                status="未检测" if spec.enabled else "未配置",
                 count=0,
             )
-    search = "https://api.search.brave.com/res/v1/web/search"
-    if not d.one(c, d.sources, url=search):
-        d.add(
-            c,
-            d.sources,
-            name="Brave Search",
-            url=search,
-            kind="search",
-            trust=7,
-            enabled=False,
-            status="未配置",
-            count=0,
-        )
     for name, terms in CATEGORIES.items():
-        if not d.one(c, d.industries, name=name):
-            d.add(c, d.industries, name=name, terms=terms.replace("\u00a0", "~").split(" "))
-
-
-def public_url(url, resolve=False):
-    u = urlsplit(url)
-    if (
-        u.scheme != "https"
-        or not u.hostname
-        or u.username
-        or u.password
-        or u.port not in (443, None)
-        or "\\" in url
-    ):
-        raise ValueError("仅允许公开 HTTPS 链接")
-    if resolve:
-        addresses = socket.getaddrinfo(u.hostname, 443, type=socket.SOCK_STREAM)
-        if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
-            raise ValueError("禁止内网地址")
-    return urlunsplit(
-        (
-            u.scheme,
-            u.netloc.lower(),
-            u.path.rstrip("/"),
-            urlencode(
-                [(k, v) for k, v in parse_qsl(u.query) if not k.startswith(("utm_", "fbclid", "gclid"))]
-            ),
-            "",
-        )
-    )
-
-
-def clean(text):
-    text = re.sub(r"!\[.*?\]\(.*?\)|<[^>]*>|https?://\S+", " ", html.unescape(text or ""))
-    return re.sub(r"\s+", " ", re.sub(r"[#*\[\]`]|\(\)", "", text)).strip(" -")[:350]
-
-
-def get_bytes(url, custom=False):
-    public_url(url, custom)
-    with httpx.stream(
-        "GET", url, verify=TLS, timeout=10, headers={"User-Agent": "PulsePress/1.0 RSS reader"}
-    ) as r:
-        r.raise_for_status()
-        content = bytearray()
-        for chunk in r.iter_bytes():
-            content.extend(chunk)
-            if len(content) > 4_000_000:
-                raise ValueError("响应超过 4 MB")
-        return bytes(content)
+        words = list(dict.fromkeys((terms.replace("\u00a0", "~") + " " + EXTRA.get(name, "")).split()))
+        row = d.one(c, d.industries, name=name)
+        if not row:
+            d.add(c, d.industries, name=name, terms=words)
+        elif row["terms"] == terms.replace("\u00a0", "~").split():
+            d.edit(c, d.industries, row["id"], terms=words)
+    backfill(c)
 
 
 def web_search(url):
@@ -186,205 +120,181 @@ def web_search(url):
         yield clean(row["title"]), row["url"], None, clean(row.get("description")), None
 
 
-def parse(source):
-    import json
-
-    name, kind = source["name"], source["kind"]
-    if kind == "search":
-        yield from web_search(source["url"])
-        return
-    data = get_bytes(source["url"], kind == "custom")
-    if kind == "github":
-        for v in json.loads(data):
-            if v.get("draft") or not v.get("published_at"):
-                continue
-            title = f"{name} 发布 {v['tag_name']}"
-            yield (
-                title,
-                v["html_url"],
-                v["published_at"],
-                clean(v.get("body") or v.get("name")),
-                v.get("reactions", {}).get("total_count"),
-            )
-    elif kind == "hn":
-        for v in json.loads(data)["hits"]:
-            yield (
-                v["title"],
-                v.get("url") or "https://news.ycombinator.com/item?id=" + v["objectID"],
-                v["created_at"],
-                clean(v.get("story_text") or v["title"]),
-                v.get("points"),
-            )
-    elif kind == "news":
-        for slug, title in re.findall(r'<a[^>]+href="(/news/[^"]+)"[^>]*>(.*?)</a>', data.decode(), re.S):
-            title = clean(title)
-            if len(title) > 12:
-                yield title, "https://www.anthropic.com" + slug, None, title, None
-    else:
-        for v in feedparser.parse(data).entries[:45]:
-            t = v.get("published_parsed")
-            title = clean(v.get("title"))
-            yield (
-                title,
-                v.get("link"),
-                datetime(*t[:6], tzinfo=timezone.utc).isoformat() if t else None,
-                clean(v.get("summary") or title),
-                None,
-            )
-
-
 def fetch(source):
+    """Return items and a short failure reason. Never expose response bodies or API keys."""
+    spec = describe(source)
+    reader = Reader(custom=spec.kind == "custom")
+    report = source["_report"] = {"attempts": reader.attempts}
+    if spec.kind == "search":
+        try:
+            values = list(web_search(spec.url))
+            report.update(code="ok" if values else "empty", route="搜索 API")
+            return values, None
+        except ValueError as e:
+            report["code"] = "search"
+            return [], str(e) if str(e) in (
+                "需显式启用搜索和限额",
+                "搜索已达日限额",
+            ) else "搜索配置或响应无效"
+        except httpx.HTTPError:
+            report["code"] = "network"
+            return [], "搜索请求失败，请检查密钥、网络与限额"
+    previous = source.get("_previous", {})
+    if previous.get("retry_after") and datetime.fromisoformat(previous["retry_after"]) > datetime.now(d.TZ):
+        report.update(code="rate_limit", retry_after=previous["retry_after"])
+        return [], "上游限流，等待服务方指定的重试时间"
+    cache = previous.get("cache")
+    for i, url in enumerate((spec.url, *spec.alternatives)):
+        route = "主地址" if i == 0 else "官方备用渠道"
+        report.update(route=route, fallback=bool(i))
+        try:
+            doc = reader.get(url, metadata=cache)
+            report.update(host=urlsplit(doc.url).hostname, http=doc.status)
+            if doc.status == 304:
+                report.update(
+                    code="unchanged",
+                    cache=cache,
+                    samples=previous.get("samples", []),
+                    newest=previous.get("newest"),
+                )
+                return [], None
+            values = list(channels.parse(spec, doc, reader))
+            if not values and i < len(spec.alternatives):
+                raise ReadError("empty", "无符合条件的条目")
+            report.update(code="ok" if values else "empty")
+            # An unchanged index may point at child documents updated in place.
+            if (
+                values
+                and doc.headers
+                and spec.kind not in ("dair", "weekly", "robotics", "custom", "radar_links")
+                and not doc.url.startswith("https://raw.githubusercontent.com/huggingface/blog/")
+            ):
+                report["cache"] = dict(url=doc.url, **doc.headers)
+            return values, None
+        except ReadError as exc:
+            code, reason, retry = exc.code, str(exc), exc.retry_after
+        except Exception as exc:
+            code, reason, retry = "parse", f"解析失败 · {type(exc).__name__}", None
+        if code == "rate_limit" and not retry:
+            retry = (datetime.now(d.TZ) + timedelta(minutes=30)).isoformat(timespec="seconds")
+        if retry:
+            report["retry_after"] = retry
+        if not i:
+            report["primary"] = {"code": code, "reason": reason}
+        report.update(code=code)
+        last = i >= len(spec.alternatives)
+        if last or code in ("blocked", "rate_limit", "address", "redirect", "tls") or retry:
+            break
+        if code == "proxy_denied" and urlsplit(spec.alternatives[i]).hostname == urlsplit(url).hostname:
+            break
+    return [], reason
+
+
+def fetch_timed(source):
+    start = time.monotonic()
     try:
-        results = list(parse(source))
-        return results, None if results else "没有可识别的条目"
-    except ValueError as e:
-        return [], str(e) if source["kind"] == "search" and str(e) in (
-            "搜索已达日限额",
-            "需显式启用搜索和限额",
-        ) else "无效来源或格式"
-    except httpx.HTTPStatusError as e:
-        return [], f"HTTP {e.response.status_code}"
-    except Exception as e:
-        return [], type(e).__name__ + (" · 访问被拒绝 (403)" if "403" in str(e) else " · 请检查网络或格式")
+        return fetch(source)
+    except Exception as exc:
+        source.setdefault("_report", {}).update(code="unexpected")
+        return [], "读取异常 · " + type(exc).__name__
+    finally:
+        source["_ms"] = round((time.monotonic() - start) * 1000)
 
 
-def digest(s):
-    return hashlib.sha256(s.casefold().encode()).hexdigest()
+def record(c, store, batch, source, values, error, policy):
+    report = source.get("_report", {})
+    route = report.get("route", "主地址")
+    rows = [row for entry in values if (row := store.accept(source, entry, route))]
+    added = sum(v["added"] for v in rows)
+    count = len(rows)
+    code = report.get("code", "failed" if error else "ok")
+    if error:
+        state = "等待限流" if code == "rate_limit" else "失败"
+    elif code == "unchanged":
+        state = "未变化"
+        count = source["count"] or 0
+    elif not count:
+        code = "empty" if not values else "filtered"
+        state = "无匹配"
+        report.pop("cache", None)
+    else:
+        state = "备用可用" if report.get("fallback") else "正常"
+        report["samples"] = [v["url"] for v in rows[:2]]
+        report["newest"] = max((v["published"] for v in rows if v["published"]), default=None)
+    attempts = report.get("attempts", [])
+    last = attempts[-1] if attempts else {}
+    host = report.get("host") or last.get("host") or urlsplit(source["url"]).hostname
+    http = last.get("http") if error else report.get("http")
+    # A fallback success must keep the failed primary endpoint visible.
+    reason = error or (report.get("primary") or {}).get("reason")
+    if state == "无匹配":
+        reason = "条目被筛选" if values else "没有符合条件的条目"
+    report["policy"] = policy
+    d.add(
+        c,
+        d.source_checks,
+        source=source["id"],
+        batch=batch,
+        state=state,
+        code=code,
+        reason=reason,
+        host=host,
+        status_code=http,
+        ms=source["_ms"],
+        parsed=len(values),
+        qualified=count,
+        added=added,
+        repeated=len(rows) - added,
+        details=report,
+    )
+    d.edit(c, d.sources, source["id"], status=state, checked=d.now(), count=count, error=reason)
+    return state, added, len(rows) - added
 
 
-def classify(text, industries):
-    text = text.lower()
-    matches = {
-        i["name"]: [w.replace("~", " ") for w in i["terms"] if w.lower().replace("~", " ") in text]
-        for i in industries
-    }
-    labels = sorted((k for k, v in matches.items() if v), key=lambda k: -len(matches[k]))
-    return labels or ["人工智能基础知识"], list(dict.fromkeys(w for v in matches.values() for w in v))[:12]
-
-
-def collect():
+def collect(source_id=None, force=False, checkpoint=None):
     with d.engine.connect() as c:
-        enabled = d.rows(c, d.sources, d.sources.c.enabled.is_(True))
-        industries = d.rows(c, d.industries)
-        blocked = [k["word"].lower() for k in d.rows(c, d.keywords) if k["kind"] == "黑名单"]
+        f = d.sources.c.enabled.is_(True)
+        if source_id is not None:
+            f = f & (d.sources.c.id == source_id)
+        enabled = d.rows(c, d.sources, f, d.sources.c.id)
+        if not enabled:
+            raise ValueError("请先启用要采集的订阅源")
+        checks = latest(c)
+        blocked = [k["word"].casefold() for k in d.rows(c, d.keywords) if k["kind"] == "黑名单"]
+        policy = digest("|".join(sorted(blocked)))
+    for source in enabled:
+        prior = (checks.get(source["id"], {}).get("details") or {}).copy()
+        if force or policy != prior.get("policy"):
+            prior.pop("cache", None)
+        source["_previous"] = prior
     with ThreadPoolExecutor(max_workers=5) as pool:
-        results = list(pool.map(fetch, enabled))
-    added = duplicate = ok = 0
+        futures = [pool.submit(fetch_timed, src) for src in enabled]
+        results = []
+        try:
+            for future in futures:
+                if checkpoint:
+                    checkpoint()
+                results.append(future.result())
+        finally:
+            for future in futures:
+                future.cancel()
+    batch = uuid4().hex
+    added = duplicate = ok = empty = fallback = 0
     with d.engine.begin() as c:
-        recent = d.rows(c, d.events, order=d.events.c.id.desc(), limit=500)
+        store = Store(c, blocked)
         for src, (values, error) in zip(enabled, results, strict=True):
-            accepted = 0
-            for title, url, pub, summary, heat in values:
-                if not title or not url:
-                    continue
-                text = title + " " + summary
-                if any(w in text.lower() for w in blocked) or (
-                    src["name"] in ("IT之家", "Product Hunt") and not AI.search(text)
-                ):
-                    continue
-                try:
-                    url = public_url(url)
-                    pub = (
-                        datetime.fromisoformat(pub.replace("Z", "+00:00"))
-                        .astimezone(d.TZ)
-                        .isoformat(timespec="seconds")
-                        if pub
-                        else None
-                    )
-                except (ValueError, TypeError):
-                    continue
-                accepted += 1
-                key = re.sub(r"[^\w.]+", "", title.casefold())
-                if not key:
-                    continue
-                title_key = digest(key)
-                # Version identifiers disambiguate repeated generic patch messages.
-                fingerprint = digest(
-                    (title if src["kind"] == "github" or len(summary) < 55 else "") + summary
-                )
-                raw = d.raw.c
-                found = d.rows(
-                    c,
-                    d.raw,
-                    (raw.url == url) | (raw.title_key == title_key) | (raw.fingerprint == fingerprint),
-                    limit=1,
-                )
-                if found:
-                    old = found[0]
-                    if old["url"] == url and old["source"] == src["id"] and heat is not None:
-                        d.edit(c, d.raw, old["id"], heat=heat)
-                    if old["url"] == url or old["source"] == src["id"] or d.one(c, d.raw, url=url):
-                        duplicate += 1
-                        continue
-                    event_id = old["event"]
-                    # Retain an independent citation for the same story.
-                    title_key = digest(key + url)
-                    fingerprint = digest(fingerprint + url)
-                else:
-                    event_id = None
-                tags, terms = classify(text + (" github" if src["kind"] == "github" else ""), industries)
-                if not event_id and src["kind"] != "github":
-                    match = next(
-                        (
-                            v
-                            for v in recent
-                            if len(key) > 12
-                            and SequenceMatcher(None, key, v["signature"]).ratio() >= 0.90
-                            and re.findall(r"\d+", key) == re.findall(r"\d+", v["signature"])
-                        ),
-                        None,
-                    )
-                    event_id = match and match["id"]
-                if not event_id:
-                    parent = next(
-                        (
-                            e["id"]
-                            for e in recent
-                            if src["kind"] == "github"
-                            and e["title"].startswith(src["name"] + " 发布 ")
-                            and e["updated"] < (pub or d.now())
-                        ),
-                        None,
-                    )
-                    event_id = d.add(
-                        c,
-                        d.events,
-                        title=title,
-                        signature=key,
-                        tags=tags,
-                        updated=pub or d.now(),
-                        parent=parent,
-                    )
-                    recent.insert(0, dict(id=event_id, signature=key, title=title, updated=pub or d.now()))
-                item = d.add(
-                    c,
-                    d.raw,
-                    title=title,
-                    url=url,
-                    source=src["id"],
-                    published=pub,
-                    summary=summary,
-                    tags=tags,
-                    terms=terms,
-                    trust=src["trust"],
-                    heat=heat,
-                    event=event_id,
-                    status="已采集",
-                    title_key=title_key,
-                    fingerprint=fingerprint,
-                )
-                d.add(c, d.links, event=event_id, item=item)
-                added += 1
+            state, new, old = record(c, store, batch, src, values, error, policy)
             ok += int(not error)
-            d.edit(
-                c,
-                d.sources,
-                src["id"],
-                status="失败" if error else "正常",
-                checked=d.now(),
-                count=accepted,
-                error=error,
-            )
+            added += new
+            duplicate += old
+            empty += int(state == "无匹配")
+            fallback += int(state == "备用可用")
     if not ok:
-        raise RuntimeError("没有可用来源，请检查订阅和网络")
-    return f"成功 {ok}/{len(enabled)} 源，新增 {added}，重复 {duplicate}，失败 {len(enabled) - ok}"
+        msg = results[0][1] if len(results) == 1 else "没有可用来源，请检查订阅和网络"
+        if all(
+            s.get("_report", {}).get("code") in ("rate_limit", "blocked", "proxy_denied", "address", "search")
+            for s in enabled
+        ):
+            raise ValueError(msg)
+        raise RuntimeError(msg)
+    return f"有数据 {ok - empty}/{len(enabled)} 源，备用 {fallback}，新增 {added}，重复 {duplicate}，无匹配 {empty}，失败 {len(enabled) - ok}"

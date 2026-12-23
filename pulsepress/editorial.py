@@ -1,15 +1,14 @@
 """Evidence, selection, local explainers and independent rule review."""
 
-import math
 import re
-from collections import defaultdict
-from datetime import datetime
 from difflib import SequenceMatcher
 
 import db as d
+import evidence
 import insights
 import models
-from collector import PROJECTS, get_bytes
+import scoring
+from webread import get_bytes
 
 # Each teaching example is separate from the event. No model capabilities inferred from a release.
 LESSONS = {
@@ -113,209 +112,64 @@ GENERAL = (
     "演示成功不能直接推导出所有场景都有效",
     "原文、数字和缺失项",
 )
-LABELS = ["时效性", "来源可信度", "真实关注度", "知识增量", "实用价值", "定位匹配", "视觉潜力", "差异化"]
+
+
+def lesson_for(ref):
+    label = ref["name"]
+    material = ref["title"] + " " + ref["excerpt"]
+    lesson = insights.lesson(label, material, LESSONS, GENERAL)
+    if lesson == GENERAL:
+        return (ref["title"][:34] + "，哪些信息能核实？", *lesson[1:])
+    return lesson
 
 
 def analyze():
-    with d.engine.begin() as c:
-        sources = {s["id"]: s for s in d.rows(c, d.sources)}
-        follows = [k["word"] for k in d.rows(c, d.keywords) if k["kind"] != "黑名单"]
-        cfg = d.config(c)
-        ratings = defaultdict(list)
-        for record in d.rows(c, d.feedback, d.feedback.c.rating.is_not(None)):
-            article = d.one(c, d.articles, id=record["article"])
-            prior = d.one(c, d.topics, id=article["topic"])
-            source = d.one(c, d.events, id=prior["event"])["analysis"]["source"]
-            ratings[source].append(record["rating"])
-        items = defaultdict(list)
-        for r in d.rows(c, d.raw, order=d.raw.c.id):
-            items[r["event"]].append(r)
-        for e in d.rows(c, d.events):
-            refs = items[e["id"]]
-            r = refs[0]
-            src = sources[r["source"]]
-            title, concept, steps, detail, case, risk, check = insights.lesson(
-                src["name"], r["summary"], LESSONS, GENERAL
-            )
-            if src["name"] not in LESSONS:
-                title = e["title"][:28] + "，该如何验证？"
-            text = e["title"] + " " + r["summary"]
-            matched = [k for k in follows if k.lower() in text.lower()]
-            heat = r["heat"]
-            evidence = (
-                "数据不足"
-                if heat is None
-                else f"{heat} " + ("HN 积分" if src["kind"] == "hn" else "GitHub reactions（仅该版本）")
-            )
-            age = (
-                (datetime.now(d.TZ) - datetime.fromisoformat(r["published"])).total_seconds() / 86400
-                if r["published"]
-                else None
-            )
-            detailed = len(r["summary"]) >= 100
-            recent = age is not None and 0 <= age <= 45
-            is_beta = bool(re.search("alpha|nightly|preview|beta", e["title"], re.I))
-            familiar = src["name"] in LESSONS
-            written = d.one(c, d.articles, topic=(d.one(c, d.topics, event=e["id"]) or {}).get("id"))
-            a = dict(
-                event=e["title"],
-                source=src["name"],
-                attribution="项目发布说明" if familiar else "来源报道",
-                attention=evidence,
-                sentiment="评论样本不足，无法判断支持或反对",
-                controversy="暂无可验证争议",
-                reasoning="编辑推断 · " + risk,
-                impact=case,
-                field="、".join(e["tags"]),
-                technology=concept,
-                steps=steps,
-                check=check,
-                matched=matched,
-                suitable=detailed and recent and not is_beta,
-                platform="公众号讲原理，小红书做步骤拆解" if detailed else "缺少细节，建议补充原文",
-            )
-            d.edit(c, d.events, e["id"], analysis=a)
-            prev_topic = d.one(c, d.topics, event=e["id"])
-            if prev_topic and written:
-                title = prev_topic["angle"]
-                # Preserve the original teaching material after a draft was created.
-                old_card = d.one(c, d.cards, topic=prev_topic["id"])
-                if old_card:
-                    concept, detail, case, risk = (
-                        old_card[f] for f in ("concept", "explanation", "sample", "caution")
-                    )
-            votes = ratings[src["name"]]
-            fit = 1 if matched else 0.8 if familiar else 0.5
-            reason = "命中 " + "、".join(matched) if matched else concept
-            if len(votes) >= 3:
-                fit = 0.75 * fit + 0.25 * sum(votes) / (5 * len(votes))
-                reason += f" · {len(votes)} 次同源人工评分参与匹配"
-            parts = [
-                (
-                    max(0, 1 - age / 15) if age is not None and age >= 0 else 0,
-                    r["published"] or "缺少发布时间",
-                ),
-                (r["trust"] / 15, src["name"] + " · " + a["attribution"]),
-                (min(1, math.log1p(max(0, heat or 0)) / math.log(51)), evidence),
-                (1 if detailed else 0.2, f"摘要 {len(r['summary'])} 字符，信息量代理指标"),
-                (0.9 if familiar and detailed else 0.4, case),
-                (fit, reason),
-                (0.9 if familiar else 0.5, steps),
-                (
-                    0 if written else 0.5 if e["parent"] else 1,
-                    "已创作" if written else "系列更新" if e["parent"] else "首次入库",
-                ),
-            ]
-            breakdown = [
-                dict(label=l, score=round(m * f), max=m, reason=reason)
-                for l, m, (f, reason) in zip(LABELS, cfg["weights"], parts, strict=True)
-            ]
-            total = sum(p["score"] for p in breakdown)
-            tid = d.put(
-                c,
-                d.topics,
-                dict(event=e["id"]),
-                angle=title,
-                score=total,
-                stage="已创作" if written else "待研究",
-            )
-            prev = d.rows(c, d.scores, d.scores.c.topic == tid, d.scores.c.id.desc(), 1)
-            if not prev or prev[0]["parts"] != breakdown:
-                d.add(c, d.scores, topic=tid, parts=breakdown, total=total)
-            d.put(c, d.cards, dict(topic=tid), concept=concept, explanation=detail, sample=case, caution=risk)
-        families = defaultdict(list)
-        for event in d.rows(c, d.events, order=d.events.c.updated):
-            if event["analysis"]["source"] in PROJECTS:
-                families[event["analysis"]["source"]].append(event)
-        for group in families.values():
-            parent = None
-            for e in group:
-                if e["parent"] != parent:
-                    d.edit(c, d.events, e["id"], parent=parent)
-                parent = e["id"]
-        return f"已分析 {len(items)} 个事件，按 8 项依据评分"
+    return scoring.analyze(lesson_for)
 
 
 def ranked(c):
-    cfg = d.config(c)
-    events = {e["id"]: e for e in d.rows(c, d.events)}
-    output = []
-    seen = set()
-    for t in d.rows(c, d.topics, order=d.topics.c.score.desc()):
-        e = events[t["event"]]
-        a = e["analysis"]
-        if t["score"] < cfg["minimum"] or not a["suitable"] or t["angle"] in seen:
-            continue
-        if cfg["language"] != "全部" and bool(
-            re.search("[\u4e00-\u9fff]", e["title"].replace(" 发布 ", ""))
-        ) != (cfg["language"] == "中文"):
-            continue
-        if cfg["region"] != "全球" and (a["source"] in ["IT之家", "量子位", "机器之心"]) != (
-            cfg["region"] == "国内"
-        ):
-            continue
-        seen.add(t["angle"])
-        output.append(t)
-    return output[: cfg["limits"][0]]
+    return scoring.ranked(c)
 
 
 def research(tid):
     with d.engine.connect() as c:
-        t = d.one(c, d.topics, id=tid)
-        event = d.one(c, d.events, id=t["event"])
-        refs = d.rows(c, d.raw, d.raw.c.event == event["id"])
-        names = {s["id"]: s["name"] for s in d.rows(c, d.sources)}
-    evidence = []
-    for r in refs[:6]:
-        src = names[r["source"]]
-        status = "未核对原文"
-        if src in PROJECTS and r["url"].startswith("https://github.com/" + PROJECTS[src] + "/releases/tag/"):
-            try:
-                page = get_bytes(r["url"]).decode(errors="replace")
-                tag = r["title"].split(" 发布 ")[-1]
-                status = (
-                    "发布页与 API 版本一致（同源）" if tag in page and "<title>" in page else "未匹配到版本"
-                )
-            except Exception:
-                status = "原始发布页不可达"
-        evidence.append(
-            dict(name=src, url=r["url"], published=r["published"], excerpt=r["summary"], status=status)
-        )
-    package = insights.registry(evidence[0]["name"], event["title"])
-    if package:
-        evidence.append(package)
-    findings = {
-        "来源陈述": event["title"],
-        "独立核验": f"{len(set(v['name'] for v in evidence))} 个来源，仍需人工核对具体说法",
-        "待核问题": "版本、实验条件与适用范围是否一致？",
-        "编辑建议": event["analysis"]["impact"],
-    }
+        topic = d.one(c, d.topics, id=tid)
+        if not topic:
+            raise ValueError("所选选题不存在")
+        event = d.one(c, d.events, id=topic["event"])
+        records = evidence.references(c, event["id"])[event["id"]]
+    sources, findings = evidence.study(records, event["analysis"], get_bytes)
     with d.engine.begin() as c:
         d.put(
             c,
             d.notes,
             dict(topic=tid),
-            evidence=evidence,
+            evidence=sources,
             status="待人工核验",
             findings=findings,
             updated=d.now(),
         )
-        if t["stage"] != "已创作":
+        if not d.one(c, d.articles, topic=tid):
             d.edit(c, d.topics, tid, stage="已研究")
-    return f"研究 #{tid} · {evidence[0]['status']}"
+    return f"研究 #{tid} · {sources[0]['status']}"
 
 
 def compose(e, k, n, platform):
     a = e["analysis"]
     s = a["source"]
-    q, concept, steps, why, case, risk, check = insights.lesson(
-        s, n["evidence"][0]["excerpt"], LESSONS, GENERAL
-    )
-    if s not in LESSONS:
-        q = e["title"][:28] + "，该如何验证？"
     ref = n["evidence"][0]
+    q = lesson_for(dict(name=s, title=e["title"], excerpt=ref["excerpt"]))[0]
+    concept, steps, why, case, risk, check = (
+        k["concept"],
+        a["steps"],
+        k["explanation"],
+        k["sample"],
+        k["caution"],
+        a["check"],
+    )
     intro = f"借{e['title']}这条消息，聊聊{concept}。"
-    fact = f"{(ref['published'] or '')[:10]}，{s} 的公开资料中有这样一条记录：{e['title']}。"
+    date = ref["published"][:10] + "，" if ref.get("published") else ""
+    fact = f"{date}{s} 的公开资料列出了《{e['title']}》。"
     excerpt = re.sub(r"[<>\[\]`#*]", "", ref["excerpt"][:106]) + "…"
     titles = [
         q,
