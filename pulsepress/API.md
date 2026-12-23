@@ -68,3 +68,5 @@
 POST /api/article/{aid}/preview 使用与保存相同的字段，返回 html 与 saved，预览不写入数据库。稿件保存支持可选 intro，最多 400 字。导出支持可选 rev，版本不一致时返回 409。
 
 POST /api/rewrite 接收 body、article、rev、mode 与可选 use_model、request_id。默认只用本地规则。调用模型时要求指定稿件、版本和 12 至 72 位本次请求编号。同一编号不会重复发模型请求。选段上限 2000 字。响应含建议正文、类型、差异片段、锁定提示和模型调用情况。该操作不会保存文章或核验意见。
+
+对已适配的软件研究，note.evidence 的下游发行记录同时返回 owner、expected、version、alignment、status、checked 和 url。alignment 表示一致、版本不同或未核到。note.findings 的版本对照概述和 article.facts.source.versions 区别于独立核验。

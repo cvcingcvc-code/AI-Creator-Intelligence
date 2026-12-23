@@ -23,6 +23,8 @@ def html(c, a, images=False, urls=None):
     note = production.sources(c, a)
     refs = ""
     for v in note["evidence"]:
+        if v.get("channel") == "下游发行记录":
+            continue
         try:
             target = escape(public_url(v["url"]))
         except ValueError:
@@ -80,9 +82,17 @@ def pack(c, a):
             )
         z.writestr("article.html", '<meta charset="UTF-8">' + html(c, a, True))
         z.writestr("文案.txt", "\n\n".join(a[key] for key in ["title", "body", "tags", "comment"]))
+        sources = production.sources(c, a)["evidence"]
+        versions = [v for v in sources if v.get("channel") == "下游发行记录"]
+        if versions:
+            text = ["编辑核对用，清单只支持版本对照。功能、性能和安全性需要另行验证。"]
+            for v in versions:
+                text.extend(["", v["name"], v["status"], v["url"]])
+            z.writestr("编辑参考-下游版本.txt", "\n".join(text))
         if a["platform"] == "微信":
             z.writestr("摘要.txt", a["intro"])
-            sources = production.sources(c, a)["evidence"]
-            links = "\n".join(f"- {v['name']} · {v['url']}" for v in sources)
+            links = "\n".join(
+                f"- {v['name']} · {v['url']}" for v in sources if v.get("channel") != "下游发行记录"
+            )
             z.writestr("正文.md", f"# {a['title']}\n\n{a['body']}\n\n## 资料来源\n\n{links}\n")
     return out.getvalue()

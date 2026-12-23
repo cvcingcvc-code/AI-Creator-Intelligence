@@ -39,7 +39,7 @@ function factRows(data) {
     .join("");
   return `<div id="factBoard">${sub("只检查已保存的 v" + facts.rev + "。程序提醒可能遗漏或误判。请打开原始资料逐项确认，核对备注仅供内部使用。")}
     <div class="factsummary"><strong>${esc(facts.source.status)}</strong>${sub([facts.source.attribution, facts.source.scope].filter(Boolean).join(" · "))}
-    ${sub(facts.source.pending)}</div>${entries}
+    ${facts.source.versions ? sub("版本对照 · " + facts.source.versions) : ""}${sub(facts.source.pending)}</div>${entries}
     ${audit ? `<details id="factHistory"><summary>最近核对记录 · ${history.length} 条</summary>${audit}</details>` : ""}</div>`;
 }
 
@@ -48,7 +48,8 @@ function factLinks(data) {
     .map(
       (ref, i) => `<details class="reference" ${i === 0 ? "open" : ""}>
     <summary>${tag(ref.channel || "旧记录", "blue")} <b>${esc(ref.name)}</b> · ${esc(ref.status)}</summary>
-    ${sub([ref.owner, ref.published?.slice(0, 10) || "原始时间未知", ref.version].filter(Boolean).join(" · "))}
+    ${sub([ref.owner, ref.checked ? "核对时间 " + longDate(ref.checked) : ref.published?.slice(0, 10) || (ref.time_hint && ref.time_label ? ref.time_label + " " + longDate(ref.time_hint) : "原始时间未知"), ref.version].filter(Boolean).join(" · "))}
+    ${ref.byline ? sub("署名 · " + ref.byline) : ""}${ref.doi ? sub("DOI · " + ref.doi) : ""}${ref.scope ? sub("抽样范围 · " + ref.scope) : ""}
     ${link(ref.title || "打开来源", ref.url)}
     ${ref.excerpt ? sub(ref.excerpt) : ""}
     ${ref.via && ref.via !== ref.url ? link("收录页面", ref.via) : ""}

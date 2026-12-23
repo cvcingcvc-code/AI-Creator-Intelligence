@@ -340,6 +340,30 @@ def test_live(b, directory):
         click(f"go:{i}")
         expect(page.locator("nav .active")).to_have_attribute("data-do", f"go:{i}")
         assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"), i
+    notes = [n for n in state["research_notes"] if any(x.get("alignment") for x in n["evidence"])]
+    assert notes
+    n = max(notes, key=lambda one: sum(1 for x in one["evidence"] if x.get("alignment")))
+    manifests = [x for x in n["evidence"] if x.get("alignment")]
+    print(
+        "edition manifests",
+        [(r["owner"], r["expected"], r.get("version"), r["alignment"]) for r in manifests],
+    )
+    click("go:4")
+    click("topic:" + str(n["topic"]))
+    box = page.locator("dialog .versionEvidence")
+    expect(box).to_contain_text("下游版本对照")
+    for record in manifests:
+        expect(box).to_contain_text(record["name"])
+        expect(box).to_contain_text(record["status"])
+    box.scroll_into_view_if_needed()
+    page.screenshot(path=ART / "manifests.png")
+    for width in (320, 360, 390):
+        page.set_viewport_size({"width": width, "height": 844})
+        box.scroll_into_view_if_needed()
+        assert page.locator("dialog").evaluate("(d)=> d.scrollWidth<=d.clientWidth+1"), width
+    page.screenshot(path=ART / "manifests-mobile.png")
+    click("close")
+    page.set_viewport_size({"width": 1440, "height": 980})
     click("go:0")
     click("topic:" + str(state["ranked"][0]["id"]))
     expect(page.locator("dialog")).to_contain_text("真实关注度")
@@ -402,6 +426,13 @@ def test_live(b, directory):
                     pics = [p for p in pack.namelist() if p.endswith(".png")]
                     sizes = [Image.open(io.BytesIO(pack.read(p))).size for p in pics]
                     print(name, len(a["body"]), sizes)
+                    external = [r for r in data["note"]["evidence"] if r.get("alignment")]
+                    assert ("编辑参考-下游版本.txt" in pack.namelist()) == bool(external)
+                    for ref in external:
+                        assert ref["url"] in pack.read("编辑参考-下游版本.txt").decode()
+                        assert ref["url"] not in pack.read("article.html").decode()
+                        if name == "微信":
+                            assert ref["url"] not in pack.read("正文.md").decode()
                     if name == "微信":
                         assert sizes == [(1350, 600), (1080, 920)]
                         assert "预览用摘要" in pack.read("摘要.txt").decode()

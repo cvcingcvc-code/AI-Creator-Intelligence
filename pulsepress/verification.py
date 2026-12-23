@@ -50,6 +50,7 @@ def references(note):
         scope=report.get("原始核对") or "缺少结构化原始核对记录",
         pending=report.get("待核问题") or "请检查原文、归属和时间",
         attribution=report.get("证据归属"),
+        versions=report.get("版本对照"),
     )
 
 

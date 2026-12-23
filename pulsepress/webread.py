@@ -255,5 +255,5 @@ class Reader:
         raise ReadError("redirect", "重定向次数超过上限")
 
 
-def get_bytes(url, custom=False, *, prefix=0):
-    return Reader(custom).get(url, prefix=prefix).content
+def get_bytes(url, custom=False, *, prefix=0, limit=MAX_BYTES):
+    return Reader(custom).get(url, prefix=prefix, limit=limit).content

@@ -266,10 +266,26 @@ function citationList(refs, note) {
     })
     .join("");
   const extra = (note?.evidence || [])
-    .filter((v) => !v.id)
+    .filter((v) => !v.id && !v.alignment)
     .map((r) => row(link(r.name, r.url) + sub(r.status) + sub(r.excerpt)))
     .join("");
-  return lines + extra;
+  const manifests = (note?.evidence || []).filter((r) => r.alignment);
+  if (!manifests.length) return lines + extra;
+  const versions = manifests
+    .map((r) =>
+      row(
+        link(r.name, r.url) + sub(r.status) + sub("核对时间 " + longDate(r.checked)),
+        tag(r.alignment, r.alignment === "一致" ? "green" : r.alignment === "版本不同" ? "blue" : "pink"),
+      ),
+    )
+    .join("");
+  return (
+    lines +
+    extra +
+    `<section class="versionEvidence"><h3>下游版本对照</h3>
+    ${sub("只核对项目和版本号。清单可能由项目方提交，打包时间可能不同。功能、性能和安全性仍需验证。")}
+    ${versions}</section>`
+  );
 }
 document.addEventListener("input", (event) => {
   if (event.target.id === "sourceQuery") {

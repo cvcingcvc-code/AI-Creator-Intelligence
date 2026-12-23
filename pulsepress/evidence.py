@@ -11,6 +11,7 @@ import sqlalchemy as sa
 import bulletins
 import channels
 import db as d
+import distribution_evidence as distributors
 from catalog import CATALOG, REPOS, describe
 from correlate import text_key
 from monitor import ORIGINAL
@@ -336,46 +337,6 @@ def package(ref, read):
     return result
 
 
-def downstream(ref, read):
-    """Independently maintained packaging metadata is evidence of a version, not of effectiveness."""
-    project = ref["name"]
-    formula = {"MLX": "mlx", "Ollama": "ollama", "llama.cpp": "llama.cpp", "Gemini CLI": "gemini-cli"}.get(
-        project
-    )
-    if not formula or not ref.get("version"):
-        return None
-    url = f"https://raw.githubusercontent.com/Homebrew/homebrew-core/HEAD/Formula/{formula[0]}/{formula}.rb"
-    item = dict(
-        name="Homebrew · " + formula,
-        owner="Homebrew",
-        channel="下游发行记录",
-        url=url,
-        published=None,
-        excerpt="由外部打包团队维护，引用上游项目。可比对配方选用的版本，无法据此确认功能或性能。",
-        verified=False,
-    )
-    try:
-        text = read(url).decode(errors="replace")[:3500]
-        if project == "Gemini CLI":
-            m = re.search(
-                r'url "https://registry\.npmjs\.org/@google/gemini-cli/-/gemini-cli-([\w.-]+)\.tgz"', text
-            )
-        else:
-            repo = re.escape(REPOS[project])
-            m = re.search(r'url "https://github.com/' + repo + r'\.git",\s*tag:\s*"([\w.-]+)"', text)
-            if not m:
-                m = re.search(
-                    r'url "https://github.com/' + repo + r'/archive/refs/tags/([\w.-]+)\.tar\.gz"', text
-                )
-        if m:
-            match = m[1].removeprefix("v") == ref["version"].removeprefix("v")
-            status = f"配方采用 {m[1]}，" + ("版本一致" if match else "版本不同，可能有打包时差")
-            return item | dict(status=status, verified=match, version=m[1])
-        return item | dict(status="配方未能解析出对应项目标签")
-    except (ValueError, ReadError):
-        return item | dict(status="未能读取下游配方")
-
-
 def study(refs, analysis, read):
     if not refs:
         raise ValueError("事件缺少可追溯记录")
@@ -422,14 +383,11 @@ def study(refs, analysis, read):
     pack = package(lead, read)
     if pack:
         evidence.append(pack)
-    separate = downstream(lead, read)
-    if separate:
-        evidence.append(separate)
+    separate = distributors.records(lead, read)
     verified = [e for e in evidence if e["verified"]]
+    evidence.extend(dict(checked=d.now(), **row) for row in separate)
     candidates = [x for x in verified if x["owner"] in report["candidates"] and x["channel"] == "媒体报道"]
     other = report["status"]
-    if separate and separate["verified"]:
-        other += "。另有 Homebrew 外部配方，版本一致，功能和效果仍待验证"
     if candidates:
         other += f"。{len(candidates)} 条其他媒体题名匹配，报道内容仍需复核"
     pending = "确认原始链接、发布时间、实施条件和适用范围"
@@ -445,4 +403,6 @@ def study(refs, analysis, read):
         "待核问题": pending,
         "编辑建议": analysis.get("impact", "先核对原文"),
     }
+    if separate:
+        findings["版本对照"] = distributors.describe(separate)
     return evidence, findings
