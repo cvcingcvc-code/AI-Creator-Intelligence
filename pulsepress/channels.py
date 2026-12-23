@@ -562,21 +562,41 @@ def daily_index(s, doc, reader):
                 return
 
 
-def proceedings(doc):
+def proceedings(doc, *, target=None, expected=None):
     from xml.etree import ElementTree
 
     if re.search(rb"<!DOCTYPE|<!ENTITY", doc.content, re.I):
         raise ReadError("parse", "会议文件含不支持的 XML 声明")
-    tree = ElementTree.fromstring(doc.content)
+    try:
+        tree = ElementTree.fromstring(doc.content)
+    except ElementTree.ParseError as err:
+        raise ReadError("parse", "论文目录 XML 格式错误") from err
     if tree.tag != "collection" or not re.fullmatch(r"\d{4}\.[a-z]+", tree.get("id", "")):
         raise ReadError("parse", "无法核对会议标识")
-    for volume in tree.findall("volume"):
+    if expected and tree.get("id") != expected:
+        raise ReadError("parse", "论文库卷号与订阅不符")
+    # Always retain the original AACL sample on updates, while allowing recent additions.
+    total = 0
+    volumes = tree.findall("volume")
+    if target is None and volumes and volumes[0].get("type") == "journal":
+        volumes.reverse()
+    for volume in volumes:
         if not re.fullmatch(r"[\w-]+", volume.get("id", "")):
             continue
-        for paper in volume.findall("paper")[:15]:
+        papers = volume.findall("paper")
+        if target is None:
+            if volume.get("type") == "journal":
+                papers = papers[::-1]
+            elif tree.get("id") == "2026.aacl":
+                papers = papers[:15] + papers[15:][::-1]
+            else:
+                papers = papers[::-1]
+        for paper in papers:
             if not paper.get("id", "").isdigit() or paper.find("title") is None:
                 continue
             doc_id = f"{tree.get('id')}-{volume.get('id')}.{paper.get('id')}"
+            if target and target != doc_id:
+                continue
             doi = paper.findtext("doi") or ""
             title = clean("".join(paper.find("title").itertext()))
             abstract = (
@@ -584,17 +604,30 @@ def proceedings(doc):
                 if paper.find("abstract") is not None
                 else title
             )
+            if not title:
+                continue
+            names = []
+            for author in paper.findall("author")[:5]:
+                full = clean(" ".join(author.findtext(f) or "" for f in ("first", "last")), 72)
+                if full:
+                    names.append(full)
+            byline = "、".join(names)
+            if len(paper.findall("author")) > 5 and names:
+                byline += " 等"
             meta = dict(
+                byline=byline,
                 via="https://github.com/acl-org/acl-anthology/blob/master/data/xml/"
                 + tree.get("id")
                 + ".xml",
-                time_hint=date_of(volume.get("ingest-date")),
-                time_label="会议库收录日期",
+                time_hint=date_of(paper.get("ingest-date")) or date_of(volume.get("ingest-date")),
+                time_label="论文库收录日期" if volume.get("type") == "journal" else "会议库收录日期",
             )
             if re.fullmatch(r"10\.\d+/[\w.-]+", doi):
                 meta.update(doi=doi, citations=["https://doi.org/" + doi])
             yield Entry(title, "https://aclanthology.org/" + doc_id, None, abstract, meta=meta)
-        return
+            total += 1
+            if target or total >= (20 if tree.get("id") == "2026.aacl" else 12):
+                return
 
 
 def radar_links(doc, reader):
@@ -640,6 +673,12 @@ def radar_links(doc, reader):
 
 
 def parse(s: Source, doc, reader: Reader):
+    if s.kind == "journal":
+        from bulletins import journal
+
+        return journal(s, doc, reader)
+    if s.kind == "acl":
+        return proceedings(doc, expected=s.project or "2026.aacl")
     if s.kind == "daily_index":
         return daily_index(s, doc, reader)
     if s.kind == "github" and urlsplit(doc.url).hostname == "api.github.com":
@@ -653,7 +692,6 @@ def parse(s: Source, doc, reader: Reader):
         return single[s.kind](s, doc)
     simple = {
         "news_index": news_index,
-        "acl": proceedings,
         "cookbook": cookbook,
         "hn": hacker_news,
         "cv_papers": cv_papers,

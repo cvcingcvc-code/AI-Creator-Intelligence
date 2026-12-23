@@ -35,7 +35,7 @@ def topic_label(ref, short=False):
         return when + f"{name} 收录了一篇教程"
     if channel == "机构项目":
         return f"{name} 的公开项目里可以找到 {title}"
-    if channel in ("预印本", "会议论文"):
+    if channel in ("预印本", "会议论文", "期刊论文"):
         return when + f"{name} 收录了一项研究"
     if channel == "机构声明":
         return when + f"{name} 刊登了一篇文章"
@@ -51,7 +51,7 @@ def news(ref, signal, short=False):
         # Exact feature descriptions are authored against a narrow phrase. Do not extrapolate
         # to product support, measured results or the author's own experience.
         term = signal.phrase or f"提到了 {signal.anchor}"
-        if ref.get("channel") in ("机构声明", "官方教程", "机构项目", "会议论文", "预印本"):
+        if ref.get("channel") in ("机构声明", "官方教程", "机构项目", "会议论文", "期刊论文", "预印本"):
             return (
                 f"{label}，文中{term}。" if ref.get("channel") != "机构项目" else f"{label}。项目简介{term}。"
             )
@@ -61,6 +61,6 @@ def news(ref, signal, short=False):
             return f"{label}。条目介绍{term}。"
         return f"{label}。题名或摘要{term}。"
     title = plain(ref.get("title"), 36 if short else 64)
-    if ref.get("channel") in ("会议论文", "预印本", "机构声明", "官方教程"):
+    if ref.get("channel") in ("会议论文", "期刊论文", "预印本", "机构声明", "官方教程"):
         return f"{label}，题名是《{title}》。"
     return label + "。"

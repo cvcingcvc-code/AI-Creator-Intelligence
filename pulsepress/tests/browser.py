@@ -6,10 +6,12 @@ import os
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import time
 import zipfile
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -103,7 +105,8 @@ def radar_checks(page, click, state):
     )
     assert health["available"] == health["direct"] + health["fallback"]
     assert health["available"] + health["empty"] + health["failed"] == health["enabled"]
-    assert state["intelligence"]["total"] == len(state["events"])
+    assert state["intelligence"]["total"] == read("radar")["total"]
+    assert min(600, state["intelligence"]["total"]) <= len(state["events"]) <= state["intelligence"]["total"]
     click("go:1")
     expect(page.locator("#results article")).to_have_count(20)
     click("radarPage:2")
@@ -111,6 +114,29 @@ def radar_checks(page, click, state):
     page.locator("#category").select_option("论文")
     expect(page.locator("#results article").first).to_contain_text("论文")
     page.screenshot(path=ART / "radar.png")
+    journal = next(s for s in state["sources"] if s["name"] == "TACL · 2026")
+    if journal["count"]:
+        page.locator("#origin").select_option(str(journal["id"]))
+        item = read("radar?" + urlencode({"category": "论文", "source": journal["id"]}))["items"][0]
+        target = item["topic"]
+        expect(page.locator("#results")).to_contain_text(item["title"])
+        click("topic:" + str(target))
+        expect(page.locator("dialog")).to_contain_text("署名 · ")
+        expect(page.locator("dialog")).to_contain_text("论文库收录日期")
+        click("research:" + str(target))
+        wait_for_run("指定研究")
+        data = read("topic/" + str(target))
+        result = data["note"]["evidence"][0]
+        assert result["verified"] and result["byline"] and "同源" in result["status"]
+        for key in ["byline", "doi"]:
+            if result.get(key):
+                assert read("radar?" + urlencode({"q": result[key].split("、")[0]}))["total"] > 0
+        print("ACL verified", result["status"], flush=True)
+        click("topic:" + str(target))
+        expect(page.locator("dialog")).to_contain_text(result["status"])
+        page.locator("dialog").get_by_text("来源与核验", exact=True).first.scroll_into_view_if_needed()
+        page.screenshot(path=ART / "paper-evidence.png")
+        click("close")
     click("radarReset")
     page.locator("#query").fill("Claude Code")
     click("search")
@@ -249,7 +275,15 @@ def edit_checks(page, click, data, screenshot="paragraph.png"):
     assert body.input_value() == original
 
 
-def test_live(b):
+def full_raw_snapshot(directory):
+    with closing(sqlite3.connect((Path(directory) / "pulse.db").as_uri() + "?mode=ro", uri=True)) as c:
+        rows = c.execute("SELECT id, url FROM raw_items").fetchall()
+        assert len({u for _, u in rows}) == len(rows)
+        assert not c.execute("PRAGMA foreign_key_check").fetchall()
+        return dict(rows)
+
+
+def test_live(b, directory):
     errors = []
     ctx = b.new_context(
         viewport={"width": 1440, "height": 980},
@@ -276,15 +310,16 @@ def test_live(b):
     assert sum(1 for s in state["sources"] if s["count"]) >= 5
     assert len(state["raw_items"]) >= 50 and state["ranked"] and state["research_notes"]
     assert len(state["visual_assets"]) >= 9
-    first = {r["url"] for r in state["raw_items"]}
+    first = full_raw_snapshot(directory)
     page.reload(wait_until="networkidle")
     page.screenshot(path=ART / "desktop.png")
     click("run:全网检索")
     wait_for_run("全网检索")
     state = read()
-    urls = [r["url"] for r in state["raw_items"]]
-    assert len(set(urls)) == len(urls) and first.issubset(urls)
-    assert len(urls) - len(first) <= 10
+    urls = full_raw_snapshot(directory)
+    assert first.items() <= urls.items()
+    assert len(urls) - len(first) == read("collections")["items"][0]["summary"]["added"]
+    assert len(state["raw_items"]) == min(600, len(urls))
     print("unique", len(first), len(urls), flush=True)
     page.reload(wait_until="networkidle")
     radar_checks(page, click, state)
@@ -470,7 +505,7 @@ if __name__ == "__main__":
         try:
             with sync_playwright() as p:
                 b = p.chromium.launch(executable_path=shutil.which("chromium") or None)
-                aid = test_live(b)
+                aid = test_live(b, datadir)
                 b.close()
         finally:
             proc.terminate()

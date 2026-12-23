@@ -36,7 +36,7 @@ function sourceSummary() {
 function filterTools() {
   const f = radarFilter;
   const types = ["新闻", "产品", "论文", "研究", "产业", "开源", "社区", "自定义", "检索"];
-  const input = `<input id="query" type="search" class="grow" aria-label="检索事件" maxlength="200" placeholder="检索中英文标题、摘要、行业或技术…" value="${esc(f.q)}">`;
+  const input = `<input id="query" type="search" class="grow" aria-label="检索事件" maxlength="200" placeholder="检索标题、摘要、署名、DOI、行业或技术…" value="${esc(f.q)}">`;
   return `<div id="radarFilters">
  <div class="actions">${input}${btn("搜索", "search", "primary", "search")}${btn("重置", "radarReset", "link")}</div>
  <div class="actions narrow">${optionsFor("industry", "行业", [["", "全部行业"], ...S.industries.map((s) => s.name)], f.industry)}
@@ -252,6 +252,8 @@ function citationList(refs, note) {
       return row(
         `<div class="sub">${tag(r.channel, r.original ? "green" : "blue")}${esc(r.name)} · ${esc(r.owner)}</div>` +
           link(r.title, r.url) +
+          (r.byline ? sub("署名 · " + r.byline) : "") +
+          (r.doi ? sub("DOI · " + r.doi) : "") +
           (r.listed_source ? sub("索引标注来源 · " + r.listed_source) : "") +
           sub(r.excerpt) +
           sub(time + " · 采集 " + longDate(r.created)) +

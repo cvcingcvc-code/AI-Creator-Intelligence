@@ -370,6 +370,58 @@ CHANNELS = [
 ]
 
 
+@dataclass(frozen=True)
+class Journal:
+    repo: str
+    branch: str
+    directory: str
+    owner: str
+    category: str
+    attribution: str = "机构声明"
+
+    @property
+    def index(self):
+        return f"https://api.github.com/repos/{self.repo}/contents/{self.directory}"
+
+    @property
+    def browse(self):
+        return f"https://github.com/{self.repo}/blob/{self.branch}/{self.directory}/"
+
+    @property
+    def raw(self):
+        return f"{RAW}{self.repo}/{self.branch}/{self.directory}/"
+
+
+JOURNALS = {
+    "vLLM 技术博客": Journal("vllm-project/vllm-project.github.io", "main", "_posts", "vLLM Project", "研究"),
+    "Smol.AI 日报": Journal(
+        "smol-ai/ainews-web-2025", "main", "src/content/issues", "Smol.AI", "新闻", "聚合线索"
+    ),
+    **{
+        "Cloudflare · " + name: Journal(
+            "cloudflare/cloudflare-docs",
+            "production",
+            "src/content/changelog/" + folder,
+            "Cloudflare",
+            category,
+        )
+        for name, folder, category in [
+            ("AI Gateway", "ai-gateway", "产业"),
+            ("AI Search", "ai-search", "产品"),
+            ("Agents SDK", "agents", "开源"),
+            ("Workers AI", "workers-ai", "产业"),
+            ("Vectorize", "vectorize", "产品"),
+        ]
+    },
+}
+
+RESEARCH_VOLUMES = [
+    ("TACL · 2026", "2026.tacl", "期刊论文"),
+    ("Computational Linguistics · 2026", "2026.cl", "期刊论文"),
+    ("WMT · 2026", "2026.wmt", "会议论文"),
+]
+
+
 def build():
     catalog = []
     for name, repo in PROJECTS.items():
@@ -383,7 +435,11 @@ def build():
                 "项目发布",
                 14,
                 project=repo,
-                alternatives=(f"https://github.com/{repo}/releases.atom",),
+                alternatives=(
+                    (RAW + "anthropics/claude-code/main/feed.xml", f"https://github.com/{repo}/releases.atom")
+                    if name == "Claude Code"
+                    else (f"https://github.com/{repo}/releases.atom",)
+                ),
             )
         )
     catalog.extend(PROVIDER_FEEDS)
@@ -453,6 +509,32 @@ def build():
                 11,
                 region="国内" if name in ("36氪", "雷峰网") else "海外",
                 ai_only=name in ("36氪", "雷峰网", "Microsoft Research"),
+            )
+        )
+    for name, journal in JOURNALS.items():
+        catalog.append(
+            Source(
+                name,
+                journal.index,
+                "journal",
+                journal.owner,
+                journal.category,
+                journal.attribution,
+                13 if journal.attribution == "机构声明" else 7,
+                project=journal.repo,
+            )
+        )
+    for name, volume, attribution in RESEARCH_VOLUMES:
+        catalog.append(
+            Source(
+                name,
+                RAW + "acl-org/acl-anthology/master/data/xml/" + volume + ".xml",
+                "acl",
+                "ACL",
+                "论文",
+                attribution,
+                14,
+                project=volume,
             )
         )
     catalog.append(

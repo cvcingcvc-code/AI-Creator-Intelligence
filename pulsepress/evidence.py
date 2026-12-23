@@ -8,14 +8,16 @@ from urllib.parse import quote, unquote, urljoin, urlsplit
 
 import sqlalchemy as sa
 
+import bulletins
+import channels
 import db as d
 from catalog import CATALOG, REPOS, describe
 from correlate import text_key
 from monitor import ORIGINAL
-from webread import ReadError, article_url
+from webread import Document, ReadError, article_url
 
-DIRECT = {"机构声明", "项目发布", "发行登记", "官方教程", "机构项目", "会议论文", "预印本"}
-PRIMARY = {"机构声明", "项目发布", "官方教程", "机构项目", "会议论文", "预印本"}
+DIRECT = {"机构声明", "项目发布", "发行登记", "官方教程", "机构项目", "会议论文", "期刊论文", "预印本"}
+PRIMARY = {"机构声明", "项目发布", "官方教程", "机构项目", "会议论文", "期刊论文", "预印本"}
 INDIRECT = {"论文导读", "行业周刊", "论文索引", "聚合线索", "产品目录", "搜索线索", "社区线索", "用户订阅"}
 
 
@@ -79,6 +81,8 @@ def references(c, event_id=None):
                 via=m.get("via"),
                 citations=m.get("citations", []),
                 title_zh=m.get("title_zh"),
+                byline=m.get("byline"),
+                doi=m.get("doi"),
                 status="已取得订阅元数据" if claim in ORIGINAL else "仅有线索，尚未核对原文",
                 route=m.get("route", "原采集渠道"),
             )
@@ -233,7 +237,32 @@ def file_record(ref, read):
     return "文件元数据不足", False
 
 
+def acl_record(ref, read):
+    spec = next((s for s in CATALOG.values() if s.name == ref["name"] and s.kind == "acl"), None)
+    volume = spec and (spec.project or "2026.aacl")
+    if not volume or not re.fullmatch(
+        r"https://aclanthology\.org/" + re.escape(volume) + r"-[\w-]+\.\d+", ref["url"]
+    ):
+        return "论文条目与订阅卷号不符", False
+    key = ref["url"].rsplit("/", 1)[-1]
+    doc = Document(read(spec.url), spec.url, 200, {})
+    entry = next(channels.proceedings(doc, target=key, expected=volume), None)
+    if not entry or text_key(entry.title) != text_key(ref["title"]):
+        return "官方论文目录未匹配到原题名", False
+    matched = ["编号", "题名"]
+    for key, label in [("doi", "DOI"), ("byline", "署名")]:
+        if ref.get(key):
+            if entry.meta.get(key) != ref[key]:
+                return f"官方论文目录的{label}有变化，需复核", False
+            matched.append(label)
+    return "官方论文目录" + "、".join(matched) + "一致（同源），实验结论待查", True
+
+
 def check_page(ref, read):
+    if ref["kind"] == "journal":
+        return bulletins.check(ref, read)
+    if ref["kind"] == "acl":
+        return acl_record(ref, read)
     if ref["kind"] in ("github", "atom"):
         return github_release(ref, read)
     if ref["kind"] == "org" or (ref["kind"] == "robotics" and ref["host"] == "github.com"):
@@ -377,6 +406,8 @@ def study(refs, analysis, read):
                     "channel",
                     "owner",
                     "listed_source",
+                    "byline",
+                    "doi",
                     "version",
                     "reason",
                     "route",

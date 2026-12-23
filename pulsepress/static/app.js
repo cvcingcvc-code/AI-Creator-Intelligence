@@ -398,8 +398,8 @@ async function topic(id) {
         `<div class="sub">${e.tags.map((x) => tag(x)).join("")}</div><br><div class="actions">${btn("研究原文", "research:" + id)}${btn("生成公众号文章", "write:" + id + ":微信", "primary")}${btn("生成小红书笔记", "write:" + id + ":小红书", "primary")}</div>`,
       tag(t.score + " / 100"),
     ) +
-      `<div class="cols">${panel("评分依据", score.parts.map((p) => row(`<div class="spread"><b>${esc(p.label)}</b>${p.score} / ${p.max}</div><div class="bar"><i style="width:${(100 * p.score) / (p.max || 1)}%"></i></div>${sub(p.reason)}`)).join(""))}
- <div>${panel(
+      `<div class="cols topicDetails">${panel("评分依据", score.parts.map((p) => row(`<div class="spread"><b>${esc(p.label)}</b>${p.score} / ${p.max}</div><div class="bar"><i style="width:${(100 * p.score) / (p.max || 1)}%"></i></div>${sub(p.reason)}`)).join(""))}
+ ${panel(
    "事件分析",
    Object.entries({
      来源陈述: e.title,
@@ -412,12 +412,19 @@ async function topic(id) {
      公众观点: e.analysis.sentiment,
      潜在风险: e.analysis.reasoning,
      创作建议: e.analysis.platform,
-     实验场景: card.sample,
+     ...(e.analysis.selection?.anchor && !e.analysis.selection.manual
+       ? { "科普练习（编辑建议）": card.sample }
+       : {
+           下一步核查:
+             e.analysis.category === "论文"
+               ? "先核对作者研究的问题、样本来源和适用范围，再选择能说明问题的例子。"
+               : "先找到与本次消息直接相关的技术细节，再设计使用场景。",
+         }),
    })
      .map(([k, v]) => row(`<b>${k}</b>` + sub(v)))
      .join(""),
- )}
- ${panel("来源与核验", citationList(citations, note))}</div></div>` +
+ )}</div>
+ ${panel("来源与核验", citationList(citations, note))}` +
       (note
         ? panel(
             "研究结论 · " + note.status,

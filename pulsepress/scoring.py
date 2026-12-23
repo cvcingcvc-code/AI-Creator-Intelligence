@@ -118,8 +118,17 @@ def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, c
     if proof["primary"] and proof["candidates"]:
         reasons.append("可对读媒体与原始说明")
     reasons.append(signal.describe())
-    actionable = specific and informative
-    utility = 0.9 if actionable else 0.55 if specific else 0.3
+    grounded = specific and bool(signal.anchor)
+    actionable = grounded and informative
+    utility = 0.9 if actionable else 0.55 if grounded else 0.3
+    if not grounded:
+        case = (
+            "核对论文的问题、样本与方法，补足证据后再选择案例"
+            if lead["category"] == "论文"
+            else "先查本次消息与具体技术的联系，再验证使用场景"
+        )
+        risk = "现有材料尚不足以把通用示例当作本次进展"
+
     fit = 0.95 if matched else 0.8 if specific else 0.4
     fit_reason = (
         "命中 " + "、".join(matched)
@@ -149,7 +158,7 @@ def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, c
         (trust, source_reason),
         (attention_score, interest),
         (knowledge, " · ".join(reasons)),
-        (utility, case if specific else "尚无足够信息设计针对性用例"),
+        (utility, "科普练习 · " + case if grounded else case),
         (fit, fit_reason),
         (0.9 if actionable else 0.5, steps),
         (novelty, novelty_reason),

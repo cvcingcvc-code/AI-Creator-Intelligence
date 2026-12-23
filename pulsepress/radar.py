@@ -59,6 +59,8 @@ def matches(c, q="", industry="", category="", source=0, days=0, evidence="", or
                             o.owner,
                             o.details["listed_source"].as_string(),
                             o.details["title_zh"].as_string(),
+                            o.details["byline"].as_string(),
+                            o.details["doi"].as_string(),
                             d.sources.c.name,
                             analysis["field"].as_string(),
                             analysis["technology"].as_string(),

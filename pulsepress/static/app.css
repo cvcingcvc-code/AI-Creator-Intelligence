@@ -1623,3 +1623,9 @@ input[type="file"] {
     flex-basis: 100%;
   }
 }
+.topicDetails.cols {
+  margin-bottom: 18px;
+}
+.topicDetails.cols > .panel {
+  margin-bottom: 0;
+}
