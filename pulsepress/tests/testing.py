@@ -44,3 +44,29 @@ class Isolated(unittest.TestCase):
     def use(self, *names):
         with d.engine.begin() as c:
             c.execute(d.sources.update().values(enabled=d.sources.c.name.in_(names)))
+
+
+def sample_draft(test, platform="微信", pictures=True):
+    """One isolated article, using explicit synthetic source metadata. No outbound traffic."""
+    import collector
+    import editorial as ed
+    import visuals
+
+    test.use("Claude Code")
+    record = (
+        "Claude Code v1.0 context window",
+        "https://github.com/anthropics/claude-code/releases/tag/v1.0",
+        d.now(),
+        "Context window. Test data only.",
+        None,
+    )
+    with patch("collector.fetch", return_value=([record], None)):
+        collector.collect()
+    ed.analyze()
+    with patch("editorial.get_bytes", return_value=b"<title>test</title>"):
+        ed.research(1)
+    aid = ed.write(1, platform)
+    if pictures:
+        visuals.generate(aid)
+    ed.review(aid)
+    return aid

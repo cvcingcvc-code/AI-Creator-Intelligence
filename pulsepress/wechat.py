@@ -8,6 +8,7 @@ from time import monotonic
 import httpx
 
 import db as d
+import verification
 from collector import TLS
 from exports import html
 from visuals import render
@@ -91,6 +92,7 @@ def submit(aid, rev):
                 or a["fact_check"] != "已核验"
             ):
                 raise ValueError("仅可提交当前已确认的微信稿")
+            verification.require_resolved(c, a)
             if d.one(c, d.distribution, article=aid, channel="微信草稿"):
                 raise ValueError("已有提交记录，请到官方后台核对，禁止重复发送")
             images = d.rows(c, d.assets, d.assets.c.article == aid, d.assets.c.position)

@@ -1042,3 +1042,70 @@ input[type="file"] {
   white-space: pre-wrap;
   margin-left: 10px;
 }
+.factshortcut {
+  gap: 14px;
+  margin: 12px 0 18px;
+  padding: 12px;
+  background: var(--bg);
+  border-radius: 10px;
+}
+.factsummary,
+.factform {
+  border-radius: 10px;
+  background: var(--bg);
+  padding: 16px;
+  margin: 14px 0;
+}
+.factnote {
+  margin: 10px 0 0;
+  white-space: pre-wrap;
+  padding: 10px 14px;
+  background: var(--tint);
+  border-radius: 8px;
+}
+.factitem,
+#factBoard {
+  scroll-margin-top: 78px;
+}
+.factitem {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.factitem .quote {
+  padding: 10px 12px;
+  border-left: 3px solid var(--blue);
+  margin: 10px 0 6px;
+  background: var(--bg);
+}
+.factitem.pending .quote {
+  border-color: #cf7412;
+}
+.factitem .spread,
+.factshortcut {
+  flex-wrap: wrap;
+}
+.factitem .spread > div,
+.factshortcut > div {
+  flex: 1;
+  min-width: 130px;
+}
+.reference {
+  margin: 10px 0;
+}
+.reference > summary {
+  margin-bottom: 8px;
+}
+.reference > p {
+  font-size: 13px;
+}
+.reference > a {
+  display: block;
+  margin: 6px 0;
+}
+#factHistory summary {
+  color: var(--blue);
+}
+
+.sheet .panel {
+  scroll-margin-top: 74px;
+}

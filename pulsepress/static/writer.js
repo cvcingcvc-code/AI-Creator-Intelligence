@@ -20,7 +20,13 @@ function writingSelect(cfg) {
 
 function callLine(info) {
   if (!info?.state) return "";
-  const details = [info.provider, info.model, "请求" + info.state, info.reason, info.discarded];
+  const details = [
+    info.provider,
+    info.model,
+    info.state === "未请求" ? info.state : "请求" + info.state,
+    info.reason,
+    info.discarded,
+  ];
   if (info.tokens)
     details.push((info.estimated ? "预估 " : "") + info.tokens + " Token", "约 $" + Number(info.cost).toFixed(5));
   if (info.reused) details.push("复用本版记录");

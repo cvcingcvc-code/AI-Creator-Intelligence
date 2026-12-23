@@ -64,7 +64,17 @@ const esc = (s) =>
 const btn = (text, action, cls = "", icon = "") =>
   `<button type="button" class="${cls}" data-do="${esc(action)}">${ic(icon)}${esc(text)}</button>`;
 const tag = (s, color = "") => `<span class="tag ${color}">${esc(s)}</span>`;
-const link = (name, href) => `<a href="${esc(href)}" target="_blank" rel="noreferrer">${esc(name)} ↗</a>`;
+const link = (name, href) => {
+  try {
+    const url = new URL(href);
+    if (url.protocol === "https:" && !url.username && !url.password) {
+      return '<a href="' + esc(url.href) + '" target="_blank" rel="noreferrer noopener">' + esc(name) + " ↗</a>";
+    }
+  } catch {
+    /* Retain the label when an imported legacy reference has an invalid URL. */
+  }
+  return '<span class="muted">' + esc(name) + " · 请检查链接</span>";
+};
 const more = (idx, t = "查看全部") => btn(t + "  ›", "go:" + idx, "link");
 const panel = (title, body = "", act = "", icon = "") =>
   `<section class="panel">${title ? `<div class="sectionhead"><h2>${ic(icon)}${esc(title)}</h2>${act}</div>` : ""}${body || blank()}</section>`;
@@ -436,13 +446,11 @@ async function editor(id) {
   const a = editing.article,
     locked = a.state === "已发布",
     wx = a.platform === "微信";
-  const refs = editing.note.evidence
-    .map((e) => row(link(e.name + " · " + e.status, e.url) + sub(e.excerpt)))
-    .join("");
+  const refs = factLinks(editing);
   const buttons = locked
     ? btn("回填运营数据", "metrics")
     : btn("执行审核", "decide:审核") +
-      btn("已核验来源", "decide:核验") +
+      (a.state === "待审核" ? btn("已核验来源", "decide:核验") : "") +
       (a.state === "待手动发布" ? "" : btn("退回", "decide:退回")) +
       (a.state === "待审核"
         ? btn("确认稿件", "decide:通过", "primary")
@@ -454,6 +462,7 @@ async function editor(id) {
     panel(
       "",
       generationCard(editing) +
+        factHeader(editing.facts) +
         `<div class="form">${field("标题", "title", a.title)}
  <details><summary>5 个备选标题</summary>${a.titles.map((t, i) => row(btn(t, "pick:" + i, "title"))).join("")}</details>
  ${locked ? "" : `<div class="actions">${btn("切换富文本 / Markdown", "rich")}${btn("选段改写", "rewrite")}</div><div id="toolbar" hidden>${btn("加粗", "format:bold")}${btn("小标题", "format:h2")}${btn("段落", "format:p")}</div><div id="rich" hidden class="rich" contenteditable="true"></div>`}
@@ -469,9 +478,13 @@ async function editor(id) {
           gallery(editing.assets),
       ) +
       panel(
-        "核验与审核",
-        refs +
-          reviewCard(editing) +
+        "事实核对",
+        refs + factRows(editing),
+        tag("v" + a.rev + " · " + editing.facts.pending + " 项待核对", editing.facts.pending ? "orange" : "blue"),
+      ) +
+      panel(
+        "审核结果",
+        reviewCard(editing) +
           `<br><div class="actions">${buttons}${wx && S.wechat && a.state === "已确认" ? btn("存入微信草稿箱", "wxsend") : ""}</div>`,
       ) +
       (a.state === "待手动发布"
@@ -519,12 +532,30 @@ async function action(code) {
   const [key, x, y] = code.split(":"),
     a = editing?.article;
   if (
-    dirty() &&
-    ["edit", "image", "preview", "decide", "close"].includes(key) &&
+    (dirty() || factFormOpen()) &&
+    ["edit", "image", "preview", "close"].includes(key) &&
     !confirm("离开会丢失未保存修改，继续吗？")
   )
     return;
+  if (["decide", "wxsend"].includes(key) && dirty()) return toast("请先保存内容，再核验、审核或确认当前版本");
+  if (factFormOpen() && ["decide", "wxsend", "save", "version"].includes(key))
+    return toast("请先记录或取消核对意见");
   switch (key) {
+    case "facts":
+      goFacts();
+      break;
+    case "factLocate":
+      showClaim(x);
+      break;
+    case "factEdit":
+      editFact(x);
+      break;
+    case "useRef":
+      $("#factLink").value = editing.note.evidence[+x].url;
+      break;
+    case "factMark":
+      await markFact(x, y);
+      break;
     case "theme":
       document.body.classList.toggle("dark");
       localStorage.setItem("theme", document.body.classList.contains("dark") ? "dark" : "light");
@@ -797,7 +828,12 @@ async function action(code) {
       );
       break;
     case "decide": {
-      if (["通过", "核验", "准备"].includes(x) && !confirm("确认" + x + "当前版本？此操作不会公开发布。")) return;
+      if (["核验", "通过", "准备"].includes(x) && editing.facts.pending) {
+        goFacts();
+        return toast("还有 " + editing.facts.pending + " 项待核对，请记录意见或编辑正文");
+      }
+      if (x === "核验" && !confirm("已逐项核对原文、日期、适用范围、示例及图片，确认当前版本的事实依据？")) return;
+      if (["通过", "准备"].includes(x) && !confirm("确认" + x + "当前版本？此操作不会公开发布。")) return;
       let text =
         x === "退回" ? prompt("填写退回原因") : x === "已发布" ? prompt("请粘贴已由你本人发布的作品链接") : "";
       if (text === null) return;
@@ -862,8 +898,8 @@ modal.addEventListener("drop", async (e) => {
   const dest = e.target.closest("[data-asset]");
   if (!dest || editing?.article.platform !== "小红书") return;
   e.preventDefault();
-  if (dirty()) {
-    toast("请先保存正文");
+  if (dirty() || factFormOpen()) {
+    toast("请先保存正文或核对意见");
     return;
   }
   const ids = editing.assets.map((v) => v.id),

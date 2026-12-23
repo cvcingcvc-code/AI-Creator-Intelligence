@@ -27,6 +27,7 @@ import monitor
 import optimizer
 import providers
 import radar
+import verification
 import visuals
 import wechat
 from writing import production
@@ -300,6 +301,7 @@ def article(aid: int):
             versions=d.rows(c, d.versions, d.versions.c.article == aid, d.versions.c.rev.desc(), 50),
             html=exports.html(c, a),
             note=production.sources(c, a),
+            facts=verification.report(c, a),
             **production.summary(c, a),
         )
 
@@ -380,6 +382,34 @@ def reorder(aid: int, ids: list[int]):
         return {"message": "顺序已保存"}
 
 
+class FactDecision(BaseModel, extra="forbid"):
+    rev: int = Field(ge=1)
+    key: str = Field(min_length=1, max_length=80)
+    outcome: Literal["已核对", "存疑"]
+    reason: str = Field(min_length=1, max_length=400)
+    link: str = Field(default="", max_length=1800)
+    last: int = Field(default=0, ge=0)
+
+
+@app.post("/api/article/{aid}/facts")
+def mark_fact(aid: int, data: FactDecision):
+    with d.engine.begin() as c:
+        t = d.articles
+        if (
+            c.execute(
+                t.update()
+                .where(t.c.id == aid, t.c.rev == data.rev, t.c.state == "待审核")
+                .values(updated=d.now())
+            ).rowcount
+            != 1
+        ):
+            raise HTTPException(409, "稿件已修改或不在待审核状态，请重新打开")
+        article = require(c, t, aid)
+        verification.record(c, article, data.key, data.outcome, data.reason, data.link, data.last)
+        ed.recheck(c, aid)
+        return {"message": "本版核对意见已记录，整篇仍需人工确认"}
+
+
 class Decision(BaseModel):
     action: Literal["审核", "核验", "通过", "退回", "准备", "已发布"]
     rev: int
@@ -406,12 +436,17 @@ def decide(aid: int, data: Decision):
         ):
             raise HTTPException(409, "状态已改变，请刷新")
         if action == "核验":
-            d.edit(c, d.articles, aid, fact_check="已核验", updated=d.now())
+            if state != "待审核":
+                raise ValueError("请先退回待审核状态")
+            verification.decision(c, a, "已核验", data.text)
+            ed.recheck(c, aid)
         elif action == "退回":
             if state == "待手动发布":
                 raise ValueError("请通过保存新版本重新审核")
             if not data.text.strip():
                 raise ValueError("请填写原因")
+            verification.decision(c, a, "退回", data.text)
+            ed.recheck(c, aid)
             d.add(c, d.feedback, article=aid, reason=data.text)
             state = "待审核"
         elif action == "通过":
@@ -419,10 +454,12 @@ def decide(aid: int, data: Decision):
                 raise ValueError("当前状态不允许再次确认")
             if a["fact_check"] != "已核验" or not a["review"]:
                 raise ValueError("请先执行审核并人工核验来源")
+            verification.require_resolved(c, a)
             state = "已确认"
         elif action == "准备":
             if state != "已确认":
                 raise ValueError("先确认稿件，或检查是否已经准备")
+            verification.require_resolved(c, a)
             d.add(
                 c,
                 d.distribution,
@@ -459,8 +496,6 @@ def decide(aid: int, data: Decision):
             state = "已发布"
         d.edit(c, d.articles, aid, state=state, updated=d.now())
         d.put(c, d.drafts, dict(article=aid), rev=a["rev"], status=state, updated=d.now())
-    if action == "核验":
-        ed.review(aid, reuse=True, expected=data.rev)
     return {"message": "已更新 · " + state}
 
 

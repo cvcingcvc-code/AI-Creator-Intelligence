@@ -9,7 +9,7 @@ from .quality import bounds, shards, similarity
 SOURCE = "PULSEREF"
 NUMBERS = re.compile(
     r"(?:[$¥￥€]?\d+(?:[.,]\d+)*(?:%|天|年|周|月|日|元|万|亿|倍|小时|秒|位|美元|人|家|次|毫秒|GB|MB)?)"
-    r"|(?:百分之)?[一二三四五六七八九十百千万亿两零]+(?:天|年|周|月|日|元|万|亿|倍|小时|秒|位|美元|次|毫秒|人|家)"
+    r"|(?:百分之)?[一二三四五六七八九十百千万亿两零]{1,24}(?:天|年|周|月|日|元|万|亿|倍|小时|秒|位|美元|次|毫秒|人|家)"
 )
 CLAIMS = re.compile(
     r"(?:我|我们|本人|小北).{0,10}(?:亲测|实测|跑过|测试过|用过|试过|亲历|亲手|客户|公司|团队|赚了|收入|亲身|实操过)"
@@ -32,11 +32,12 @@ def normalized(text):
     return unicodedata.normalize("NFKC", text).strip()
 
 
-def additions(before, after):
-    def numeric(text):
-        text = re.sub(r"(?<=\d)[ \t]+(?=[%天年周月日元万亿倍小时秒位美人家次毫]|GB|MB)", "", normalized(text))
-        return Counter(NUMBERS.findall(text))
+def numeric(text):
+    text = re.sub(r"(?<=\d)[ \t]+(?=[%天年周月日元万亿倍小时秒位美人家次毫]|GB|MB)", "", normalized(text))
+    return Counter(NUMBERS.findall(text))
 
+
+def additions(before, after):
     return numeric(after) - numeric(before)
 
 

@@ -202,3 +202,10 @@ origins = table(
 )
 review_runs = table("review_runs", "article:@articles rev:i checks:j result:j usage:@model_usage")
 sa.Index("ix_review_runs_revision", review_runs.c.article, review_runs.c.rev, review_runs.c.id)
+
+# Immutable human annotations. A new version never inherits a confirmation.
+fact_log = table(
+    "fact_decisions",
+    "article:@articles rev:i claim location label excerpt outcome reason link extra:j",
+)
+sa.Index("ix_fact_decisions_revision", fact_log.c.article, fact_log.c.rev, fact_log.c.id)

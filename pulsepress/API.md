@@ -39,3 +39,5 @@
 角色路径使用大写 TEXT、REVIEW、IMAGE、EMBED。型号、供应商和地址由服务端环境限定。选择主组、备用组或关闭角色均为持久设置。详见[模型连接指南](MODEL_GUIDE.md)。
 
 配置中的 writing_mode 支持 自动、开头润色、全文改写、本地专题。GET /api/article/{aid} 的 generation 返回初稿的方式、依据和采用记录，note 返回对应来源快照，review 是当前版本最近审核记录。旧稿可无 generation。模型请求成功不等于候选稿被采用。
+
+稿件详情的 facts 包含来源核对范围、items、pending 和最近 50 条 history。POST /api/article/{aid}/facts 使用 rev、key、outcome、reason、link 与 last。outcome 为已核对或存疑，reason 为 4 到 400 字，link 仅接受公开 HTTPS 或空值，last 传该项最新意见的 id，无意见时传 0。只接受待审核稿件。不请求外部链接。记录意见会撤销整篇确认。仍有待核项时，核验、确认和提交不会放行。
