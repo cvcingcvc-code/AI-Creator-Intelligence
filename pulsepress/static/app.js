@@ -109,7 +109,7 @@ function feed(){
  }).join("")||blank("没有匹配的情报");
 }
 function toolsRow(searchOnly=false){
- return `<div class="actions"><input id="query" class="grow" placeholder="${searchOnly?"搜索历史标题、正文…":"搜索标题与摘要…"}" value="${esc(filter)}">${searchOnly?"":select("industry",["全部行业",...S.industries.map(x=>x.name)],industry)}${btn("搜索","search","","search")}</div>`
+ return `<div class="actions"><input id="query" class="grow" placeholder="${searchOnly?"搜索历史标题、正文…":"搜索标题与摘要…"}" value="${esc(filter)}">${searchOnly?btn("语义检索","semantic"):select("industry",["全部行业",...S.industries.map(x=>x.name)],industry)}${btn("搜索","search","","search")}</div>`
 }
 function gallery(list){
  return list.length?`<div class="gallery">${list.map(v=>`<div class="tile" draggable="true" data-asset="${v.id}"><img loading="lazy" src="/api/image/${v.id}.png" alt="${esc(v.heading)}"><div class="actions">${btn(v.position+1+" · "+v.kind,"image:"+v.id,"link")}<a href="/api/image/${v.id}.png" download="PulsePress-${v.id}.png">PNG</a><a href="/api/image/${v.id}.svg" download="PulsePress-${v.id}.svg">SVG</a></div></div>`).join("")}</div>`:blank("请先生成配图")
@@ -122,7 +122,7 @@ function settings(){
  return `<div class="cols">${panel("工作流设置",`<div class="form">
  <div class="actions">${select("mode",["半自动","手动","持续"],c.mode)}${select("language",["全部","中文","外文"],c.language)}${select("region",["全球","国内","海外"],c.region)}</div>${field("采集间隔（分钟）","interval",c.interval,"number")}${field("最低分","minimum",c.minimum,"number")}<div class="cols">${c.times.map((t,i)=>field(daily[i]+" · 北京时间","time"+i,t,"time")).join("")}</div>${field("候选 / 研究 / 创作 / 公众号 / 小红书（逗号分隔）","limits",c.limits.join(","))}${field("图片水印","watermark",c.watermark)}${field("评分权重 · "+labels.join(" / "),"weights",c.weights.join(","))}${btn("保存所有设置","config","primary")}</div>`)}
  <div>${panel("模型与风格",`<div class="form">${Object.entries(S.models).map(([k,v])=>kv(k,v?"已配置":"未配置")).join("")}${sub("仅从服务端 .env 读取密钥。预算为零时使用本地模板与程序化图片。")}${field("每日 Token 上限","tokens",c.tokens,"number")}${field("每日美元预算","budget",c.budget,"number")}${field("写作偏好","prompt",c.prompt,"area")}${btn("保存所有设置","config","primary")}</div>`)}
- ${panel("监测偏好",S.keywords.map(k=>btn(k.kind+" · "+k.word+" ×","remove:"+k.id,"link")).join("")||sub("尚未添加关键词"),btn("新增","entry","link"))}
+ ${stylePanel()}${panel("监测偏好",S.keywords.map(k=>btn(k.kind+" · "+k.word+" ×","remove:"+k.id,"link")).join("")||sub("尚未添加关键词"),btn("新增","entry","link"))}
  ${panel("配置历史",S.setting_history.map(h=>row(stamp(h.created),btn("恢复","rollback:"+h.id,"link"))).join(""))}</div></div>`;
 }
 function analytics(){
@@ -186,6 +186,7 @@ async function editor(id){
  show("#"+a.id+"　"+a.platform+" · "+a.state+" · v"+a.rev,
  panel("",`<div class="form">${field("标题","title",a.title)}
  <details><summary>5 个备选标题</summary>${a.titles.map((t,i)=>row(btn(t,"pick:"+i,"title"))).join("")}</details>
+ ${locked?"":`<div class="actions">${btn("切换富文本 / Markdown","rich")}${btn("选段改写","rewrite")}</div><div id="toolbar" hidden>${btn("加粗","format:bold")}${btn("小标题","format:h2")}${btn("段落","format:p")}</div><div id="rich" hidden class="rich" contenteditable="true"></div>`}
  ${field("Markdown 正文 · "+a.body.length+" 字","body",a.body,"area")}
  <div class="cols">${field("标签","tags",a.tags)}${field("首评建议","comment",a.comment)}</div>
  <div class="actions">${locked?"":btn("保存到草稿箱","save","primary")}${btn("手机预览","preview")}${downloads(id)}</div>
@@ -198,7 +199,7 @@ async function editor(id){
 }
 function imageEditor(v){
  activeVisual=v;
- show("修改图片",`<div class="cols"><img class="thumb" src="/api/image/${v.id}.png" alt="原图"><div class="form">${field("大标题","heading",v.heading)}${field("内容 · 流程图用 | 分开三个步骤","content",v.content,"area")}${field("强调色","accent",v.accent,"color")}${select("template",v.kind==="封面"?["封面"]:["知识","流程"],v.template)}<div class="actions">${btn("保存并重新生成","redraw","primary")}${btn("返回稿件","edit:"+v.article)}</div></div></div>`)
+ show("修改图片",`<div class="cols"><img class="thumb" src="/api/image/${v.id}.png" alt="原图"><div class="form">${field("大标题","heading",v.heading)}${field("内容 · 流程图用 | 分开三个步骤","content",v.content,"area")}${field("强调色","accent",v.accent,"color")}${select("template",v.kind==="封面"?["封面"]:["知识","流程"],v.template)}<div class="actions">${btn("保存并重新生成","redraw","primary")}${v.kind==="封面"&&S.models.IMAGE?btn("AI 插画","aiimage"):""}${btn("返回稿件","edit:"+v.article)}</div></div></div>`)
 }
 function getFields(keys){return Object.fromEntries(keys.map(k=>[k,$("#"+k).value]))}
 const articleData=()=>getFields(["title","body","tags","comment"]);
@@ -237,11 +238,17 @@ async function action(code){
  case "add":await changed("entry",getFields(["kind","word","value"]));break;
  case "remove":{let k=item("keywords",x);await changed("entry",{word:k.word,kind:k.kind});break}
  case "topic":await topic(+x);break;
- case "search":filter=$("#query").value;if(page===1){industry=$("#industry").value;$("#results").innerHTML=feed()}else{matches=await api("search?q="+encodeURIComponent(filter));render()}break;
+ case "semantic":{filter=$("#query").value;const result=await api("semantic",{q:filter});matches=result.matches;render();toast(result.semantic?"已按向量相似度排列":"向量不可用，已改用全文搜索");break}
+ case "style":await importStyle();break;
+ case "rich":rich();break;
+ case "format":$("#rich").focus();document.execCommand(x==="bold"?"bold":"formatBlock",false,x);break;
+ case "rewrite":await rewriteSelected();break;
+ case "aiimage":if(confirm("将使用已配置的图片模型与预算生成插画，继续？"))await changed("background/"+activeVisual.id,{},activeVisual.article);break;
+ case "search":filter=$("#query").value;if(page===10&&filter.includes("小白")){page=3;render();break}if(page===10&&filter.includes("热点")){let days=Number(filter.match(/(\d+)天/)?.[1]||30),q=filter.replace(/过去|最近|\d+天|有|哪些|热点|？/g,"");const results=S.events.filter(e=>Date.parse(S.now)-Date.parse(e.updated)<=days*86400000&&(e.title+e.tags.join("")).includes(q));show("事件检索",panel(filter,results.map(e=>row(esc(e.title)+sub(stamp(e.updated)+" · "+e.tags.join(" / ")))).join("")));break}if(page===1){industry=$("#industry").value;$("#results").innerHTML=feed()}else{matches=await api("search?q="+encodeURIComponent(filter));render()}break;
  case "unpublished":matches=S.articles.filter(a=>a.state!=="已发布");render();break;
  case "edit":await editor(+x);break;
  case "pick":$("#title").value=a.titles[+x];break;
- case "version":{const old=editing.versions.find(v=>v.rev===+x).snapshot;for(const k of Object.keys(articleData()))$("#"+k).value=old[k];modal.scrollTop=0;toast("已载入历史内容，保存后形成新版本");break}
+ case "version":{if($("#rich")&&!$("#rich").hidden)rich(); const old=editing.versions.find(v=>v.rev===+x).snapshot;for(const k of Object.keys(articleData()))$("#"+k).value=old[k];modal.scrollTop=0;toast("已载入历史内容，保存后形成新版本");break}
  case "save":await changed("article/"+a.id,{...articleData(),rev:a.rev},a.id);break;
  case "preview":show("手机预览 · 已保存版本",`<div class="phone">${editing.html}<p>${esc(a.tags)}</p>${editing.assets.map(v=>`<img class="thumb" src="/api/image/${v.id}.png" alt="">`).join("")}</div>${btn("返回编辑","edit:"+a.id)}`);break;
  case "copy":if(x==="html"){
@@ -277,3 +284,51 @@ modal.addEventListener("drop",async e=>{
  await changed("order/"+editing.article.id,ids,editing.article.id).catch(e=>toast(e.message));
 });
 refresh().catch(e=>toast(e.message));
+
+function stylePanel(){
+ return panel("个人风格库",`<div class="form">${field("标题或参考名称","styleName")}${field("粘贴自己的文章、标题或笔记","styleText","","area")}<input type="file" id="ref" accept=".txt,.md,image/jpeg,image/png">${btn("导入原创参考","style")}${S.profiles.map(p=>row(esc(p.name)+sub(JSON.stringify(p.prefs)))).join("")}</div>`)
+}
+function toMarkdown(node){
+ if(node.nodeType===3)return node.nodeValue;
+ const text=[...node.childNodes].map(toMarkdown).join("");
+ switch(node.nodeName){
+ case "B":case "STRONG":return "**"+text+"**";
+ case "H2":return "## "+text+"\n\n";
+ case "BLOCKQUOTE":return "> "+text.trim()+"\n\n";
+ case "BR":return "\n";
+ case "DIV":case "P":return text+"\n\n";
+ default:return text
+ }
+}
+function rich(){
+ const body=$("#body"),area=$("#rich"),toggle=area.hidden;
+ if(toggle){
+  area.innerHTML=body.value.split(/\n\n+/).map(s=>{
+   let t=s.startsWith("## ")?"h2":s.startsWith("> ")?"blockquote":"p";
+   return `<${t}>${esc(s.replace(/^(## |> )/,"")).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replaceAll("\n","<br>")}</${t}>`
+  }).join("");
+  area.oninput=()=>{body.value=toMarkdown(area).trim()};
+  area.onpaste=e=>{e.preventDefault();document.execCommand("insertText",false,e.clipboardData.getData("text/plain"))};
+  area.ondrop=e=>e.preventDefault()
+ }
+ area.hidden=!toggle;$("#toolbar").hidden=!toggle;body.closest("label").hidden=toggle;
+}
+async function rewriteSelected(){
+ const el=$("#body"),{selectionStart:start,selectionEnd:end,value}=el;
+ if(!$("#rich").hidden||start===end){toast("请在 Markdown 编辑区选中一段文字");return}
+ const result=await api("rewrite",{body:value.slice(start,end)});
+ if(el.value!==value){toast("正文已改变，请重新选择");return}
+ if(confirm(result.message+"\n\n"+result.body+"\n\n替换这一段？"))el.setRangeText(result.body,start,end,"select");
+}
+async function importStyle(){
+ const file=$("#ref").files[0];
+ if(file?.type.startsWith("image/")){
+  const res=await fetch("/api/style/image",{method:"POST",headers:{"X-Pulse":"1"},body:file});
+  const data=await res.json();
+  if(!res.ok)throw Error(data.detail);
+  await refresh();toast(data.message)
+ }else{
+  const name=$("#styleName").value||file?.name||"原创参考";
+  await changed("style",{name,content:file?await file.text():$("#styleText").value||name});
+ }
+}

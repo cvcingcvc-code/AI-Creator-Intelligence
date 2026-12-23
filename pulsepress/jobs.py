@@ -65,7 +65,9 @@ def selected():
 def produce():
     ranked,limits=selected()
     result=[]
-    for i,t in enumerate(ranked[:limits[2]]):
+    for t in ranked:
+        if len(result)>=limits[2]:
+            break
         with d.engine.connect() as c:
             if d.one(c,d.articles,topic=t["id"]):
                 continue
@@ -73,6 +75,8 @@ def produce():
             if c.scalar(d.sa.select(d.articles.c.id).join(d.cards,d.cards.c.topic==d.articles.c.topic).where(d.cards.c.concept==card["concept"])):
                 continue
             used=[c.scalar(d.sa.select(d.sa.func.count()).select_from(d.articles).where(d.articles.c.created.startswith(d.now()[:10]),d.articles.c.platform==p)) for p in ("微信","小红书")]
+        if sum(used)>=limits[2]:
+            break
         if used[0]<limits[3]:
             platform="微信"
         elif used[1]<limits[4]:

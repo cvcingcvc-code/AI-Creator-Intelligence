@@ -1,5 +1,7 @@
 """Evidence, selection, local explainers and independent rule review."""
 import math
+import models
+import insights
 import re
 from datetime import datetime
 from collections import defaultdict
@@ -29,6 +31,12 @@ def analyze():
         sources={s["id"]:s for s in d.rows(c,d.sources)}
         follows=[k["word"] for k in d.rows(c,d.keywords) if k["kind"]!="黑名单"]
         cfg=d.config(c)
+        ratings=defaultdict(list)
+        for record in d.rows(c,d.feedback,d.feedback.c.rating.is_not(None)):
+            article=d.one(c,d.articles,id=record["article"])
+            prior=d.one(c,d.topics,id=article["topic"])
+            source=d.one(c,d.events,id=prior["event"])["analysis"]["source"]
+            ratings[source].append(record["rating"])
         items=defaultdict(list)
         for r in d.rows(c,d.raw,order=d.raw.c.id):
             items[r["event"]].append(r)
@@ -36,7 +44,7 @@ def analyze():
             refs=items[e["id"]]
             r=refs[0]
             src=sources[r["source"]]
-            title,concept,steps,detail,case,risk,check=LESSONS.get(src["name"],GENERAL)
+            title,concept,steps,detail,case,risk,check=insights.lesson(src["name"],r["summary"],LESSONS,GENERAL)
             if src["name"] not in LESSONS:
                 title=e["title"][:28]+"，该如何验证？"
             text=e["title"]+" "+r["summary"]
@@ -54,13 +62,22 @@ def analyze():
                    reasoning="编辑推断 · "+risk,impact=case,field="、".join(e["tags"]),technology=concept,steps=steps,check=check,matched=matched,
                    suitable=detailed and recent and not is_beta,platform="公众号讲原理，小红书做步骤拆解" if detailed else "缺少细节，建议补充原文")
             d.edit(c,d.events,e["id"],analysis=a)
+            prev_topic=d.one(c,d.topics,event=e["id"])
+            if prev_topic and d.one(c,d.articles,topic=prev_topic["id"]):
+                title=prev_topic["angle"]
+            votes=ratings[src["name"]]
+            fit=1 if matched else .8 if familiar else .5
+            reason="命中 "+"、".join(matched) if matched else concept
+            if len(votes)>=3:
+                fit=.75*fit+.25*sum(votes)/(5*len(votes))
+                reason+=f" · {len(votes)} 次同源人工评分参与匹配"
             parts=[
                 (max(0,1-age/15) if age is not None and age>=0 else 0,r["published"] or "缺少发布时间"),
                 (r["trust"]/15,src["name"]+" · "+a["attribution"]),
                 (min(1,math.log1p(max(0,heat or 0))/math.log(51)),evidence),
                 (1 if detailed else .2,f"摘要 {len(r['summary'])} 字符，信息量代理指标"),
                 (.9 if familiar and detailed else .4,case),
-                (1 if matched else .8 if familiar else .5,"命中 "+"、".join(matched) if matched else concept),
+                (fit,reason),
                 (.9 if familiar else .5,steps),
                 (0 if written else .5 if e["parent"] else 1,"已创作" if written else "系列更新" if e["parent"] else "首次入库")]
             breakdown=[dict(label=l,score=round(m*f),max=m,reason=reason) for l,m,(f,reason) in zip(LABELS,cfg["weights"],parts)]
@@ -70,6 +87,16 @@ def analyze():
             if not prev or prev[0]["parts"]!=breakdown:
                 d.add(c,d.scores,topic=tid,parts=breakdown,total=total)
             d.put(c,d.cards,dict(topic=tid),concept=concept,explanation=detail,sample=case,caution=risk)
+        families=defaultdict(list)
+        for event in d.rows(c,d.events,order=d.events.c.updated):
+            if event["analysis"]["source"] in PROJECTS:
+                families[event["analysis"]["source"]].append(event)
+        for group in families.values():
+            parent=None
+            for e in group:
+                if e["parent"]!=parent:
+                    d.edit(c,d.events,e["id"],parent=parent)
+                parent=e["id"]
         return f"已分析 {len(items)} 个事件，按 8 项依据评分"
 
 
@@ -110,6 +137,9 @@ def research(tid):
             except Exception:
                 status="原始发布页不可达"
         evidence.append(dict(name=src,url=r["url"],published=r["published"],excerpt=r["summary"],status=status))
+    package=insights.registry(evidence[0]["name"],event["title"])
+    if package:
+        evidence.append(package)
     findings={"来源陈述":event["title"],"独立核验":f"{len(set(v['name'] for v in evidence))} 个来源，仍需人工核对具体说法",
               "待核问题":"版本、实验条件与适用范围是否一致？","编辑建议":event["analysis"]["impact"]}
     with d.engine.begin() as c:
@@ -122,7 +152,7 @@ def research(tid):
 def compose(e,k,n,platform):
     a=e["analysis"]
     s=a["source"]
-    q,concept,steps,why,case,risk,check=LESSONS.get(s,GENERAL)
+    q,concept,steps,why,case,risk,check=insights.lesson(s,n["evidence"][0]["excerpt"],LESSONS,GENERAL)
     if s not in LESSONS:
         q=e["title"][:28]+"，该如何验证？"
     ref=n["evidence"][0]
@@ -130,7 +160,7 @@ def compose(e,k,n,platform):
     fact=f"{(ref['published'] or '')[:10]}，{s} 的公开资料中有这样一条记录：{e['title']}。"
     excerpt=re.sub(r"[<>\[\]`#*]","",ref["excerpt"][:106])+"…"
     titles=[q,f"用一个小实验看懂{concept}",f"{s} 更新之后，聊聊{concept}",f"{concept}到底怎么工作？",f"用好 {s}，先看懂这三个步骤"]
-    if platform=="微信" and s=="Ollama":
+    if platform=="微信" and concept=="本地推理":
         body=f"""下载页上写着模型文件只有几 GB，为什么装好后，电脑还是卡得连切个窗口都费劲？
 
 {fact}发布说明里有这样一段：
@@ -168,6 +198,48 @@ def compose(e,k,n,platform):
 我的判断顺序是，先看材料是否允许交给这个工具，再看结果够不够准，最后才比较速度。{risk}。拿公开的练习材料起步，把权限和网络设置看清楚，才能放心换成自己的工作流程。
 
 如果只能留一个离线 AI 工具，你会拿它整理会议、查文件，还是写点代码？
+
+#AI知识"""
+    elif platform=="微信" and concept=="模型量化":
+        body=f"""{q}
+
+假设你要把一张收据记到账本上，格子太小，金额只能填整数。九块八和十块一都记成十块，单看一行好像差不多，拿去和银行流水核对时，问题就出来了。
+
+{fact}项目说明里有这样一句：
+
+> {excerpt}
+
+看到模型相关的精度标记时，我会先问两个问题：究竟把什么变小了？省下来的空间，换走了哪些细节？
+
+## 模型里有很多需要保存的数
+
+一个训练好的模型里有大量参数，推理时要读取它们做计算。每个参数用多少个二进制位来存，会直接影响这部分数据占用的空间。
+
+{why}
+
+上面的账本只是个类比。真正的量化不一定按十进制取整，也不会把所有数都用同一个刻度记录。它可能把一组数映射到一个较小的取值范围，再用额外的缩放参数把它们近似还原。
+
+## 从 16 位换到 4 位，到底能省多少？
+
+**{steps.replace('|',' → ')}**
+
+我们只算一道纸面题。假设有一千个数，原来每个用十六位，合起来是一万六千位。现在每个只用四位，这一部分就只剩四千位。
+
+注意这里的分母。缩小到四分之一的，是这组数本身。模型文件还要保存额外的信息，运行时也要容纳缓存和中间结果。有些层可能继续保留更高精度。不能拿这道算术题直接预测整台电脑的内存占用。
+
+## 有些误差会传到最后一句话里
+
+语言模型会给下一个可能出现的词元打分。如果两个候选项原本就很接近，数值变化可能让它们交换位置。前面选了不同的词，后面看到的输入也跟着变了。这是答案可能不同的一个原因，随机采样同样会带来变化。
+
+## 用一份小表格做判断
+
+{case}
+
+固定提示词和采样设置，先用同一个版本重复几轮，看看它自身的波动。再换精度版本。记录{check}，别只看哪次回答更长。对金额这种有明确答案的任务，逐格核对会比凭印象打分更直接。
+
+{risk}。设备是否支持对应的低精度运算，转换过程中是否需要额外开销，都会影响体验。拿到一条评测时，记得看清楚它写的设备、任务和模型版本。
+
+我的取舍很简单：先写下哪些错误不能接受，再从符合要求的版本里找更省资源的那个。换成你，会拿什么问题考一考瘦身后的模型？
 
 #AI知识"""
     elif platform=="微信":
@@ -267,7 +339,7 @@ def write(tid,platform):
         research(tid)
         with d.engine.connect() as c:
             note=d.one(c,d.notes,topic=tid)
-    fields=compose(e,k,note,platform)
+    fields=models.improve(note,compose(e,k,note,platform),platform)
     with d.engine.begin() as c:
         aid=d.add(c,d.articles,topic=tid,platform=platform,rev=0)
         save(c,aid,**fields)
@@ -276,6 +348,10 @@ def write(tid,platform):
 
 
 def review(aid):
+    with d.engine.connect() as c:
+        original=d.one(c,d.articles,id=aid)
+        evidence=d.one(c,d.notes,topic=original["topic"])["evidence"]
+    remarks=models.call("REVIEW",str(evidence)+"\n"+original["body"],750,"独立检查逻辑、事实、引用、原创风险、可读性与平台适配。列出待查事项，绝不替人确认。")
     with d.engine.begin() as c:
         a=d.one(c,d.articles,id=aid)
         note=d.one(c,d.notes,topic=a["topic"])
@@ -290,5 +366,9 @@ def review(aid):
         prev=d.rows(c,d.articles,(d.articles.c.id!=aid)&(d.articles.c.platform==a["platform"]),d.articles.c.id.desc(),50)
         similarity=max((SequenceMatcher(None,body,p["body"]).ratio() for p in prev),default=0)
         checks.append(("历史重复",f"与近 50 篇最高相似度 {similarity:.0%}",similarity<.7))
+        if a["rev"]!=original["rev"]:
+            raise ValueError("审核期间稿件已修改")
+        if remarks:
+            checks.append(("模型意见",remarks[:800],False))
         d.edit(c,d.articles,aid,review=checks)
     return f"#{aid} 规则检查 {sum(bool(ch[2]) for ch in checks)}/{len(checks)}，需人工确认"

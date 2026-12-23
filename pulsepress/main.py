@@ -23,6 +23,8 @@ import jobs
 import visuals
 import wechat
 import optimizer
+import models
+import re
 
 
 @asynccontextmanager
@@ -90,7 +92,8 @@ def state():
             (d.sources,None),(d.industries,None),(d.keywords,None),(d.raw,600),(d.events,600),(d.topics,600),
             (d.articles,300),(d.assets,2100),(d.runs,50),(d.notes,200),(d.published,300),
             (d.distribution,200),(d.performance,300),(d.feedback,300),(d.usage,300),(d.history,10)]}
-        return dict(**data,wechat=wechat.configured(),report=optimizer.report(c),config=cfg,now=d.now(),next=next_run,ranked=ed.ranked(c),models={role:bool(os.getenv(role+"_API_KEY") and os.getenv(role+"_MODEL")) for role in ["TEXT","REVIEW","IMAGE","EMBED"]})
+        profiles=[dict(id=v["id"],name=v["name"],prefs=v["prefs"]) for v in d.rows(c,d.styles,order=d.styles.c.id.desc(),limit=30)]
+        return dict(**data,profiles=profiles,wechat=wechat.configured(),report=optimizer.report(c),config=cfg,now=d.now(),next=next_run,ranked=ed.ranked(c),models={role:bool(models.options(role)) for role in ["TEXT","REVIEW","IMAGE","EMBED"]})
 
 
 @app.get("/api/topic/{tid}")
@@ -324,6 +327,12 @@ def entry(p:Entry):
 
 @app.get("/api/search")
 def search(q:str=""):
+    if len(q)>200:
+        raise ValueError("检索词过长")
+    q=re.sub(r"之前|有没有|讲过|[？?]|写过吗","",q).strip()
+    with d.engine.connect() as c:
+        if "没有发布" in q or "未发布" in q:
+            return d.rows(c,d.articles,d.articles.c.state!="已发布",d.articles.c.updated.desc(),100)
     with d.engine.connect() as c:
         t=d.articles
         if len(q)>=3 and c.dialect.name=="sqlite":
@@ -332,6 +341,80 @@ def search(q:str=""):
         else:
             condition=t.c.title.icontains(q,autoescape=True)|t.c.body.icontains(q,autoescape=True)
         return d.rows(c,t,condition,t.c.updated.desc(),100)
+
+
+class Style(BaseModel):
+    name:str=Field(min_length=1,max_length=100)
+    content:str=Field(min_length=1,max_length=50000)
+
+
+@app.post("/api/style")
+def style(p:Style):
+    sentences=[s for s in re.split("[。！？\n]+",p.content) if s.strip()]
+    prefs={"平均句长":round(sum(map(len,sentences))/max(len(sentences),1)),
+           "问句数":p.content.count("？"),"分段数":len(p.content.splitlines()),
+           "使用小标题":"## " in p.content}
+    with d.engine.begin() as c:
+        d.add(c,d.styles,name=p.name,content=p.content,prefs=prefs)
+    return {"message":"已保存参考内容，模型只使用统计偏好"}
+
+
+@app.post("/api/style/image")
+async def reference(request:Request):
+    from PIL import Image
+    from io import BytesIO
+    import uuid
+    data=bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data)>6000000:
+            raise ValueError("参考图片限制为 6 MB")
+    filename=uuid.uuid4().hex+".png"
+    try:
+        with Image.open(BytesIO(data),formats=["PNG","JPEG"]) as im:
+            if max(im.size)>4096:
+                raise ValueError()
+            rgb=im.convert("RGB")
+            rgb.thumbnail((1080,1440))
+            rgb.save(d.DATA/filename)
+            pixels=rgb.resize((48,48)).quantize(4).convert("RGB").getcolors()
+            palette=["#%02x%02x%02x"%col for count,col in sorted(pixels,reverse=True)]
+    except Exception as ex:
+        raise ValueError("仅接受 4096 像素以内的 JPEG 或 PNG") from ex
+    with d.engine.begin() as c:
+        d.add(c,d.styles,name="图片参考",content=filename,prefs={"配色":palette})
+    return {"message":"参考图已保存，已提取主色"}
+
+
+@app.post("/api/semantic")
+def semantic(p:dict[str,str]):
+    query=p.get("q","").strip()[:200]
+    if not query:
+        raise ValueError("请输入检索内容")
+    matches=models.similar(query)
+    return {"matches":matches or search(query),"semantic":bool(matches)}
+
+
+@app.post("/api/background/{vid}")
+def background(vid:int):
+    models.background(vid)
+    return {"message":"已叠加插画"}
+
+
+class Paragraph(BaseModel):
+    body:str=Field(min_length=1,max_length=2000)
+
+
+@app.post("/api/rewrite")
+def rewrite(p:Paragraph):
+    with d.engine.connect() as c:
+        preference=d.config(c)["prompt"]
+    result=models.call("TEXT",p.body,900,"仅重写所选段落，保留原意和事实，不增加数字。"+preference)
+    if result:
+        return {"body":result,"message":"已生成修改建议，请核对"}
+    text=p.body.replace("进行使用","用").replace("进行操作","动手试").replace("在这个过程中","这时").replace("需要注意的是","请留意")
+    text=re.sub("([。！？])(?=.{15,})",r"\1\n\n",text,count=1)
+    return {"body":text,"message":"本地简化表达与分段" if text!=p.body else "未匹配本地改写规则，保留原文"}
 
 
 @app.post("/api/wechat/check")

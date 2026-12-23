@@ -119,3 +119,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
 @media(max-width:1160px){:root{--side:200px}main,header{padding-left:20px;padding-right:20px}.panel,.stat{padding:16px}.grid,.stats,.cols{gap:12px}.legend{grid-template-columns:1fr}.ring{width:134px;height:134px}.stat .badge{padding:7px}}
 @media(max-width:970px){#hamb{display:inline-flex}aside{width:230px;transform:translateX(-100%);transition:.2s}body.menu aside{transform:none}body.menu #shade{position:fixed;inset:0;background:#10172e66;z-index:3}#workspace{margin-left:0}}
 @media(max-width:740px){.grid,.cols{display:block}.stats{grid-template-columns:1fr 1fr}.legend{grid-template-columns:1fr 1fr}header{height:53px;padding:0 12px}header .flex{gap:7px}.hide{display:none}main{padding:18px 13px}h1{font-size:23px}.head{margin-bottom:16px}.head .actions{margin-top:4px}.panel{padding:15px}.stat{padding:12px}.stat strong{font-size:25px}.stat .badge{padding:5px}.stat .badge svg{width:17px;height:17px}.stat small{font-size:11px}.num{width:20px}.title{font-size:14px}.score{min-width:32px}.item{gap:7px}.sub,.item .sub{gap:6px}.artthumb{width:52px;height:48px}.sheet{padding:10px}.gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.tile img{height:160px}.actions{gap:6px}button,.btn{padding:8px 10px;font-size:13px}.cols>label{margin-bottom:10px}.flex{flex-wrap:wrap}.row{gap:7px}.row>.actions{flex-shrink:0}.row.item>.actions{flex-shrink:1}.item .tag{white-space:normal}.panel{overflow-wrap:anywhere}}
+.rich p,.rich h2{margin:10px 0}
+.tag{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.legend{max-width:100%;overflow-wrap:anywhere}
+#toast{pointer-events:none}
+input[type=file]{font-size:12px}

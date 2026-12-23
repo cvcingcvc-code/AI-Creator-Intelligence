@@ -4,6 +4,7 @@ from html import escape
 from io import BytesIO
 from pathlib import Path
 import os
+import base64
 from PIL import Image, ImageDraw, ImageFont
 import db as d
 
@@ -81,12 +82,21 @@ def render(v,platform,watermark,fmt="png"):
         block(66,162 if wx else 225,v["heading"],76 if wx else 96,812 if wx else 948,240 if wx else 446,True)
         block(68,422 if wx else 692,v["content"],39,755 if wx else 944,95 if wx else 165,True,accent)
         x,y=(915,113) if wx else (336,880)
-        # Offset layers of an abstract processor with four terminals.
-        for i,color in enumerate(["#bbdde5","#80bec8",accent]):
-            rect(x+i*24,y+72-i*28,288,245,50,color)
-        for i in range(3):
-            for j in range(3):
-                rect(x+108+i*64,y+56+j*62,38,38,12,"#ffffff" if i!=j else "#87e2d8")
+        with d.engine.connect() as c:
+            b=d.one(c,d.backgrounds,asset=v["id"])
+        if b and (d.DATA/b["filename"]).is_file():
+            source=d.DATA/b["filename"]
+            with Image.open(source,formats=["PNG"]) as layer:
+                img.paste(layer.resize((345,345)),(x,y))
+            encoded=base64.b64encode(source.read_bytes()).decode()
+            svg.append(f'<image x="{x}" y="{y}" width="345" height="345" href="data:image/png;base64,{encoded}"/>')
+        else:
+            # Offset layers of an abstract processor with four terminals.
+            for i,color in enumerate(["#bbdde5","#80bec8",accent]):
+                rect(x+i*24,y+72-i*28,288,245,50,color)
+            for i in range(3):
+                for j in range(3):
+                    rect(x+108+i*64,y+56+j*62,38,38,12,"#ffffff" if i!=j else "#87e2d8")
     else:
         block(66,165,v["heading"],64 if wx else 78,948,156 if wx else 294,True)
         if v["template"]=="流程":

@@ -121,3 +121,5 @@ def init():
         cfg.attributes["connection"] = c
         command.upgrade(cfg, "head")
         seed(c)
+vectors = table("article_vectors", "article:@articles rev:i model embedding:j", "article rev model")
+backgrounds = table("backgrounds", "asset:@visual_assets filename", "asset")

@@ -51,6 +51,27 @@ class Workflow(unittest.TestCase):
         self.assertEqual(len(state["visual_assets"]),9)
         self.assertTrue(self.client.get("/api/search?q=上下文").json())
 
+    def test_model_budget_and_failure(self):
+        import models
+        with patch.dict(os.environ,PULSE_ENABLE_PAID="1",TEXT_BASE_URL="https://example.org/v1",TEXT_MODEL="mock",TEXT_API_KEY="mock",TEXT_USD_PER_MILLION="1"),patch("models.httpx.post") as model:
+            self.assertIsNone(models.call("TEXT","test",12))
+            model.assert_not_called()
+            with d.engine.begin() as c:
+                d.put(c,d.settings,dict(name="config"),value={"tokens":1200,"budget":0.5})
+            model.side_effect=TimeoutError()
+            self.assertIsNone(models.call("TEXT","one",250))
+            self.assertIsNone(models.call("TEXT","two",1000))
+            self.assertEqual(model.call_count,1)
+            with d.engine.connect() as c:
+                self.assertIn("降级",d.rows(c,d.usage)[0]["status"])
+
+    def test_search_and_style(self):
+        self.assertEqual(self.post("style",{"name":"标题","content":"如何认识 AI？"}).status_code,200)
+        self.assertEqual(self.client.get("/api/state").json()["profiles"][0]["prefs"]["问句数"],1)
+        result=self.post("semantic",{"q":"之前有没有讲过上下文？"}).json()
+        self.assertFalse(result["semantic"])
+        self.assertTrue(result["matches"])
+
     def test_queue(self):
         j=jobs.enqueue("整理")
         self.assertEqual(j,jobs.enqueue("整理"))

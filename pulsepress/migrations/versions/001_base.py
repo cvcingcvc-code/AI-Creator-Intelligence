@@ -7,7 +7,7 @@ down_revision = None
 
 def upgrade():
     bind = op.get_bind()
-    meta.create_all(bind)
+    meta.create_all(bind,tables=[t for t in meta.sorted_tables if t.name not in ("backgrounds","article_vectors")])
     if bind.dialect.name == "sqlite":
         op.execute("CREATE VIRTUAL TABLE library USING fts5(title, body, tokenize='trigram')")
         for name, operation, sql in [
