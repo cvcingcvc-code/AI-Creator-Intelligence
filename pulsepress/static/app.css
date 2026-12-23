@@ -1109,3 +1109,122 @@ input[type="file"] {
 .sheet .panel {
   scroll-margin-top: 74px;
 }
+#intro {
+  min-height: 68px;
+  height: 76px;
+}
+#draftMetrics {
+  gap: 8px;
+}
+#rewriteSlot:empty {
+  display: none;
+}
+.rewritePane {
+  margin: 4px 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.rewritePane > div,
+.rewriteControls {
+  margin: 8px 0;
+}
+.rewriteControls select {
+  width: auto;
+  min-width: 124px;
+}
+.rewriteGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 12px 0 14px;
+}
+.rewriteGrid > div {
+  min-width: 0;
+}
+.paragraphDiff,
+#suggestion {
+  min-height: 126px;
+  max-height: 35vh;
+  overflow: auto;
+  padding: 12px;
+  line-height: 1.8;
+  font-size: 14px;
+  margin-top: 8px;
+}
+#suggestion {
+  height: 154px;
+}
+.paragraphDiff {
+  white-space: pre-wrap;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.paragraphDiff del {
+  color: var(--red);
+  background: #d4313114;
+}
+.paragraphDiff ins {
+  color: var(--green);
+  background: #04966815;
+  text-underline-offset: 4px;
+}
+#livePreview {
+  padding: 16px 12px;
+}
+.previewTop,
+.previewSummary {
+  width: min(375px, 100%);
+  margin: 8px auto 16px;
+}
+.previewSummary {
+  margin: 16px auto;
+  background: var(--paper);
+  padding: 16px;
+  border-radius: 13px;
+}
+.previewSummary img {
+  margin-bottom: 12px;
+}
+.slideStrip {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  gap: 8px;
+}
+.slideStrip img {
+  flex: 0 0 100%;
+  scroll-snap-align: start;
+}
+.previewTags {
+  color: #156373;
+}
+.phone pre {
+  white-space: pre-wrap;
+}
+.phone .muted {
+  color: #607182;
+}
+@media (max-width: 700px) {
+  .rewriteGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .rewritePane {
+    padding: 12px;
+  }
+  .editbar .btn,
+  .editbar button {
+    padding: 8px;
+  }
+  #body,
+  .rich {
+    height: min(440px, 44dvh);
+  }
+  #intro {
+    height: 100px;
+  }
+}

@@ -22,7 +22,7 @@
 
 ## 写作与 V0.3
 
-先读 [WRITING.md](WRITING.md)，用 `python verify_writing.py` 检查从最新情报构建的双平台文稿。需要实测固定来源快照的多日重复保护时可加 `--replay 6`，只在临时库推进测试时钟，研究步骤仍会发出公开请求。迁移 005 包括模型操作键、写作依据和审核记录。本机模型可用时给上述 local_inference.py 追加 --author，用真实来源验证两篇自动写稿、审核和补跑。迁移 006 增加逐项核对，详见 verification.py 和 tests/test_fact_checks.py。下一步做改写预览和图文历史。文件变动后须检查 Dockerfile 与 .dockerignore 仍包含所有运行资源。
+先读 [WRITING.md](WRITING.md)，用 `python verify_writing.py` 检查从最新情报构建的双平台文稿。需要实测固定来源快照的多日重复保护时可加 `--replay 6`，只在临时库推进测试时钟，研究步骤仍会发出公开请求。迁移 005 包括模型操作键、写作依据和审核记录。本机模型可用时给上述 local_inference.py 追加 --author，用真实来源验证两篇自动写稿、审核和补跑。迁移 006 增加逐项核对，详见 verification.py 和 tests/test_fact_checks.py。段落改写在 writing/revisions.py 与 static/revisions.js 中。快速界面测试运行 python tests/browser_offline.py，只允许隔离临时目录和合成样本。--author 现在还会发起一次本机选段润色。下一步完善图文历史与布局。文件变动后须检查 Dockerfile 与 .dockerignore 仍包含所有运行资源。
 
 ## 首要风险
 

@@ -1,4 +1,5 @@
 import base64
+import re
 from html import escape
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -7,6 +8,7 @@ from markdown_it import MarkdownIt
 
 import db as d
 import visuals
+from webread import public_url
 from writing import production
 
 
@@ -19,10 +21,15 @@ def html(c, a, images=False, urls=None):
     }.items():
         doc = doc.replace(f"<{el}>", f'<{el} style="{style}">')
     note = production.sources(c, a)
-    refs = "".join(
-        f'<p><a href="{escape(v["url"])}">{escape(v["name"])} · {escape(v["url"])}</a></p>'
-        for v in note["evidence"]
-    )
+    refs = ""
+    for v in note["evidence"]:
+        try:
+            target = escape(public_url(v["url"]))
+        except ValueError:
+            refs += f"<p>{escape(v['name'])} · 链接待核对</p>"
+            continue
+        label = escape(v.get("title") or v["url"])
+        refs += f'<p style="font-size:14px;margin:8px 0"><a href="{target}" style="color:#146e79">{escape(v["name"])} · {label}</a></p>'
     if images:
         for v in d.rows(c, d.assets, d.assets.c.article == a["id"], d.assets.c.position):
             if v["kind"] == "封面":
@@ -34,11 +41,31 @@ def html(c, a, images=False, urls=None):
                 + base64.b64encode(visuals.render(v, a["platform"], d.config(c)["watermark"])).decode()
             )
             image = f'<img src="{escape(src)}" alt="{escape(v["heading"])}" style="max-width:100%">'
-            if "##" not in doc and "把过程画成" in doc:
-                doc = doc.replace("把过程画成", image + "把过程画成")
+            caption = escape(v["heading"])
+            element = f'<section style="margin:22px auto">{image}<p style="font-size:13px;color:#65748b;text-align:center">{caption}</p></section>'
+            if a["platform"] == "微信" and v["kind"] == "原理图":
+                flow = next(
+                    (
+                        m
+                        for m in re.finditer(r"<p[^>]*>(?:<strong>)?[^<\n]*(?:</strong>)?</p>", doc)
+                        if m.group().count("→") >= 2
+                    ),
+                    None,
+                )
+                if flow:
+                    doc = doc[: flow.end()] + element + doc[flow.end() :]
+                else:
+                    headings = list(re.finditer(r"</h2>", doc))
+                    cut = (
+                        headings[1].end()
+                        if len(headings) > 1
+                        else (doc.rfind("<p") if "#AI知识" in doc else len(doc))
+                    )
+                    cut = max(0, cut)
+                    doc = doc[:cut] + element + doc[cut:]
             else:
-                doc += image
-    return f'<section style="font:16px/1.9 sans-serif;color:#26384b;overflow-wrap:anywhere"><h1>{escape(a["title"])}</h1>{doc}<h3>资料来源</h3>{refs}</section>'
+                doc += element
+    return f'<section style="font:16px/1.9 sans-serif;color:#26384b;overflow-wrap:anywhere"><h1 style="font-size:23px;line-height:1.5;margin:12px 0 22px">{escape(a["title"])}</h1>{doc}<h3>资料来源</h3>{refs}</section>'
 
 
 def pack(c, a):
@@ -51,4 +78,9 @@ def pack(c, a):
             )
         z.writestr("article.html", '<meta charset="UTF-8">' + html(c, a, True))
         z.writestr("文案.txt", "\n\n".join(a[key] for key in ["title", "body", "tags", "comment"]))
+        if a["platform"] == "微信":
+            z.writestr("摘要.txt", a["intro"])
+            sources = production.sources(c, a)["evidence"]
+            links = "\n".join(f"- {v['name']} · {v['url']}" for v in sources)
+            z.writestr("正文.md", f"# {a['title']}\n\n{a['body']}\n\n## 资料来源\n\n{links}\n")
     return out.getvalue()

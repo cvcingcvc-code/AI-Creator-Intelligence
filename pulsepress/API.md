@@ -41,3 +41,7 @@
 配置中的 writing_mode 支持 自动、开头润色、全文改写、本地专题。GET /api/article/{aid} 的 generation 返回初稿的方式、依据和采用记录，note 返回对应来源快照，review 是当前版本最近审核记录。旧稿可无 generation。模型请求成功不等于候选稿被采用。
 
 稿件详情的 facts 包含来源核对范围、items、pending 和最近 50 条 history。POST /api/article/{aid}/facts 使用 rev、key、outcome、reason、link 与 last。outcome 为已核对或存疑，reason 为 4 到 400 字，link 仅接受公开 HTTPS 或空值，last 传该项最新意见的 id，无意见时传 0。只接受待审核稿件。不请求外部链接。记录意见会撤销整篇确认。仍有待核项时，核验、确认和提交不会放行。
+
+POST /api/article/{aid}/preview 使用与保存相同的字段，返回 html 与 saved，预览不写入数据库。稿件保存支持可选 intro，最多 400 字。导出支持可选 rev，版本不一致时返回 409。
+
+POST /api/rewrite 接收 body、article、rev、mode 与可选 use_model、request_id。默认只用本地规则。调用模型时要求指定稿件、版本和 12 至 72 位本次请求编号。同一编号不会重复发模型请求。选段上限 2000 字。响应含建议正文、类型、差异片段、锁定提示和模型调用情况。该操作不会保存文章或核验意见。

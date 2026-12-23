@@ -30,7 +30,7 @@ import radar
 import verification
 import visuals
 import wechat
-from writing import production
+from writing import production, revisions
 
 
 @asynccontextmanager
@@ -289,6 +289,13 @@ class Draft(BaseModel):
     body: str = Field(min_length=1, max_length=50000)
     tags: str = Field(max_length=300)
     comment: str = Field(max_length=800)
+    intro: str | None = Field(default=None, max_length=400)
+
+    @model_validator(mode="after")
+    def content(self):
+        if not self.title.strip() or not self.body.strip():
+            raise ValueError("标题和正文不可为空")
+        return self
 
 
 @app.get("/api/article/{aid}")
@@ -319,14 +326,28 @@ def update(aid: int, p: Draft):
             != 1
         ):
             raise HTTPException(409, "版本冲突，请重新打开草稿")
-        rev = ed.save(c, aid, **p.model_dump(exclude={"rev"}))
+        rev = ed.save(c, aid, **p.model_dump(exclude={"rev"}, exclude_none=True))
         return {"rev": rev}
 
 
-@app.get("/api/export/{aid}/{fmt}")
-def export(aid: int, fmt: Literal["zip", "html"]):
+@app.post("/api/article/{aid}/preview")
+def preview(aid: int, p: Draft):
     with d.engine.connect() as c:
         a = require(c, d.articles, aid)
+        if a["rev"] != p.rev:
+            raise HTTPException(409, "稿件版本已变化，请先保留本地输入再重新打开")
+        assets = d.rows(c, d.assets, d.assets.c.article == aid, d.assets.c.position)
+        urls = {v["id"]: f"/api/image/{v['id']}.png" for v in assets}
+        draft = a | p.model_dump(exclude_none=True, exclude={"rev"})
+        return {"html": exports.html(c, draft, a["platform"] == "微信", urls), "saved": draft == a}
+
+
+@app.get("/api/export/{aid}/{fmt}")
+def export(aid: int, fmt: Literal["zip", "html"], rev: int | None = None):
+    with d.engine.connect() as c:
+        a = require(c, d.articles, aid)
+        if rev is not None and rev != a["rev"]:
+            raise HTTPException(409, "稿件已有更新，请重新打开后导出")
         headers = {"Content-Disposition": f'attachment; filename="PulsePress-{aid}.{fmt}"'}
         if fmt == "zip":
             return Response(exports.pack(c, a), media_type="application/zip", headers=headers)
@@ -714,28 +735,9 @@ def background(vid: int):
     return {"message": "已叠加插画"}
 
 
-class Paragraph(BaseModel):
-    body: str = Field(min_length=1, max_length=2000)
-
-
 @app.post("/api/rewrite")
-def rewrite(p: Paragraph):
-    with d.engine.connect() as c:
-        preference = d.config(c)["prompt"]
-    result = models.call("TEXT", p.body, 900, "仅重写所选段落，保留原意和事实，不增加数字。" + preference)
-    if result:
-        return {"body": result, "message": "已生成修改建议，请核对"}
-    text = (
-        p.body.replace("进行使用", "用")
-        .replace("进行操作", "动手试")
-        .replace("在这个过程中", "这时")
-        .replace("需要注意的是", "请留意")
-    )
-    text = re.sub("([。！？])(?=.{15,})", r"\1\n\n", text, count=1)
-    return {
-        "body": text,
-        "message": "本地简化表达与分段" if text != p.body else "未匹配本地改写规则，保留原文",
-    }
+def rewrite(p: revisions.Paragraph):
+    return revisions.propose(p)
 
 
 @app.post("/api/wechat/check")

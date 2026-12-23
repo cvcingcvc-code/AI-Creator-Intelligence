@@ -34,4 +34,6 @@ python3.12 -m venv .venv
 - [项目进度](PROJECT_STATUS.md) · [版本记录](CHANGELOG.md) · [路线图](ROADMAP.md) · [任务清单](TASKS.md)
 - [架构](ARCHITECTURE.md) · [数据](DATABASE.md) · [HTTP API](API.md) · [开发交接](HANDOFF.md)
 
-运行离线回归用 `.venv/bin/python -m unittest discover -s tests -v`。浏览器回归需另备 Playwright、Chromium 与 Pillow，执行 `python tests/browser.py`。测试会联网读取公开来源，用独立临时数据库；不会执行真实平台写入。
+编辑时使用「选段改写」对照并手动采用建议。手机预览支持未保存的内容。复制公众号排版会携带内嵌原理图，平台粘贴时可能过滤图片，请核对或从 ZIP 手动补图。
+
+运行离线回归用 `.venv/bin/python -m unittest discover -s tests -v`。浏览器回归需另备 Playwright、Chromium 与 Pillow，执行 `python tests/browser.py`。只测试编辑器时可以执行 `python tests/browser_offline.py`，使用明确标记的隔离样本。测试会联网读取公开来源，用独立临时数据库；不会执行真实平台写入。

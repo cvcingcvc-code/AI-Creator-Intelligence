@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -30,7 +31,7 @@ def read(path="state"):
         return json.load(r)
 
 
-def start(path):
+def environment(path):
     env = dict(
         os.environ,
         PULSE_PORT=str(port),
@@ -47,7 +48,11 @@ def start(path):
         for opt in ("API_KEY", "BASE_URL", "MODEL", "PROVIDER", "MODELS", "USD_PER_MILLION", "USD_EACH"):
             env[role + "_" + opt] = ""
             env[role + "_ALT_" + opt] = ""
-    p = subprocess.Popen([PY, "main.py"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL)
+    return env
+
+
+def start(path):
+    p = subprocess.Popen([PY, "main.py"], cwd=ROOT, env=environment(path), stdout=subprocess.DEVNULL)
     for _ in range(90):
         try:
             read()
@@ -146,6 +151,56 @@ def radar_checks(page, click, state):
     page.set_viewport_size({"width": 1440, "height": 980})
 
 
+def edit_checks(page, click, data, screenshot="paragraph.png"):
+    a = data["article"]
+    body = page.locator("#body")
+    original = body.input_value()
+
+    def select(text):
+        assert text in body.input_value(), text[:20]
+        body.evaluate(
+            "(el,s)=>{const p=el.value.indexOf(s);el.focus();el.setSelectionRange(p,p+s.length)}", text
+        )
+
+    select(data["generation"]["context"]["fact"])
+    click("rewrite")
+    expect(page.locator("#rewriteResult")).to_contain_text("资料保护")
+    expect(page.locator("#suggestion")).to_have_count(0)
+    click("discardProposal")
+    line = "在这个过程中，请先对照原文进行检查。再决定这句话该怎么写。"
+    body.fill(line + "\n\n" + original)
+    select(line)
+    click("rewrite")
+    expect(page.locator("#suggestion")).to_have_value("这时，请先对照原文检查。再决定这句话该怎么写。")
+    assert page.locator(".paragraphDiff del").count() >= 1
+    page.screenshot(path=ART / screenshot)
+    click("acceptProposal")
+    assert body.input_value().startswith("这时，")
+    click("undoEdit")
+    assert body.input_value() == line + "\n\n" + original
+    select(line)
+    click("rewrite")
+    page.select_option("#rewriteMode", "拆分长句")
+    expect(page.locator("#suggestion")).to_have_value(line.replace("。再", "。\n\n再"))
+    page.fill("#suggestion", "手动调整的候选文本。")
+    click("discardProposal")
+    assert body.input_value() == line + "\n\n" + original
+    body.fill(original)
+    page.fill("#intro", "预览用摘要 · " + a["platform"])
+    click("preview")
+    expect(page.locator("#livePreview")).to_contain_text("预览未保存的修改")
+    expect(page.locator(".phone")).to_contain_text(page.input_value("#title"))
+    if a["platform"] == "微信":
+        expect(page.locator(".phone img")).to_have_count(1)
+        expect(page.locator("#livePreview")).to_contain_text("预览用摘要")
+    else:
+        expect(page.locator(".slideStrip img")).to_have_count(len(data["assets"]))
+    assert read("article/" + str(a["id"]))["article"]["title"] == a["title"]
+    click("backPreview")
+    expect(page.locator("#intro")).to_have_value("预览用摘要 · " + a["platform"])
+    assert body.input_value() == original
+
+
 def test_live(b):
     errors = []
     ctx = b.new_context(
@@ -220,6 +275,7 @@ def test_live(b):
             selected = page.locator("#body").evaluate("el=>el.value.slice(el.selectionStart,el.selectionEnd)")
             assert selected == data["generation"]["context"]["fact"]
         page.fill("#title", "浏览器保存 · " + name)
+        edit_checks(page, click, data)
         click("rich")
         page.locator("#rich").click()
         page.keyboard.press("Control+End")
@@ -228,15 +284,19 @@ def test_live(b):
         assert "编辑检查" in page.locator("#body").input_value()
         click("save")
         expect(page.locator("dialog>div>h2")).to_contain_text("v2")
-        for key in ["title", "body", "tags"]:
+        assert read("article/" + str(aid))["article"]["intro"] == "预览用摘要 · " + name
+        for key in ["title", "body", "tags", "intro" if name == "微信" else "comment"]:
             click("copy:" + key)
             expect(page.locator("#toast")).to_have_text("已复制")
             assert page.evaluate("navigator.clipboard.readText()") == page.locator("#" + key).input_value()
         if name == "微信":
             click("copy:html")
-            page.wait_for_function(
-                "async()=> (await navigator.clipboard.read())[0].types.includes('text/html')"
+            expect(page.locator("#toast")).to_contain_text("已复制图文排版")
+            assert "text/html" in page.evaluate("async()=> (await navigator.clipboard.read())[0].types")
+            clipboard_html = page.evaluate(
+                "async()=>await (await (await navigator.clipboard.read())[0].getType('text/html')).text()"
             )
+            assert "浏览器保存" in clipboard_html and "data:image/png" in clipboard_html
         for fmt in ("zip", "html"):
             with page.expect_download() as download:
                 page.locator(f'dialog a[href$="/{fmt}"]').click()
@@ -248,6 +308,8 @@ def test_live(b):
                     print(name, len(a["body"]), sizes)
                     if name == "微信":
                         assert sizes == [(1350, 600), (1080, 920)]
+                        assert "预览用摘要" in pack.read("摘要.txt").decode()
+                        assert "浏览器保存" in pack.read("正文.md").decode()
                     else:
                         assert 5 <= len(pics) <= 8 and set(sizes) == {(1080, 1440)}
             else:
@@ -310,6 +372,19 @@ def test_live(b):
     assert page.locator("dialog").evaluate("(d)=> d.scrollWidth<=d.clientWidth+1")
     page.screenshot(path=ART / "writer-mobile.png")
     page.locator("#originCard > summary").click()
+    page.locator("#body").evaluate("(b)=>{b.focus();b.setSelectionRange(0,0)}")
+    click("rewrite")
+    expect(page.locator("#suggestion")).to_be_visible()
+    page.select_option("#rewriteMode", "补充练习")
+    expect(page.locator("#suggestion")).to_have_value(re.compile("假设场景"))
+    assert page.locator("dialog").evaluate("(d)=> d.scrollWidth<=d.clientWidth+1")
+    page.screenshot(path=ART / "paragraph-mobile.png")
+    click("discardProposal")
+    click("preview")
+    expect(page.locator(".slideStrip img")).to_have_count(7)
+    page.screenshot(path=ART / "live-preview-mobile.png")
+    page.keyboard.press("Escape")
+    expect(page.locator("#livePreview")).to_have_count(0)
     click("facts")
     expect(page.locator("#factBoard")).to_contain_text("适用范围")
     click("factEdit:0")

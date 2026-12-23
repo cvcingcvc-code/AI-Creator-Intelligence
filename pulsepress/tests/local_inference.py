@@ -114,11 +114,25 @@ def author(b, model):
         expect(page.locator("#originCard")).to_contain_text(origin["method"])
         page.screenshot(path=ART / f"author-{aid}.png")
         print(a["platform"], origin["method"], origin["checks"], article["review"]["result"], flush=True)
+        if a["platform"] == "微信":
+            current = page.input_value("#body")
+            page.locator("#body").evaluate("(e)=>{e.focus();e.setSelectionRange(0,0)}")
+            click("rewrite")
+            expect(page.locator("#suggestion")).to_be_visible()
+            with page.expect_response("**/api/rewrite", timeout=115000) as response:
+                click("askModel")
+            update = response.value.json()
+            assert update["call"]["model"] == model and update["call"]["cost"] == 0
+            assert update["call"]["state"] == "成功"
+            print("real local rewrite", update["method"], update["message"], flush=True)
+            expect(page.locator("#rewriteResult")).to_contain_text(model)
+            click("discardProposal")
+            assert page.input_value("#body") == current and read(f"article/{aid}")["article"]["rev"] == 1
         click("close")
     click("run:批量审核")
     wait_for_run("批量审核")
     summary = read("models")["usage"]
-    assert summary["requests"] == 6 and summary["cost"] == 0 and summary["tokens"] > 0
+    assert summary["requests"] == 7 and summary["cost"] == 0 and summary["tokens"] > 0
     assert not read()["distribution_jobs"] and not read()["publish_records"]
     assert not errors, errors
     print("real local author, review, repeat, manual boundary PASS", summary)

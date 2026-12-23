@@ -440,7 +440,9 @@ const copyBtns = (a) =>
   btn("复制标题", "copy:title", "link", "copy") +
   btn("复制正文", "copy:body", "link", "copy") +
   btn("复制标签", "copy:tags", "link", "copy") +
-  (a.platform === "微信" ? btn("复制公众号排版", "copy:html", "link", "copy") : "");
+  (a.platform === "微信"
+    ? btn("复制摘要", "copy:intro", "link", "copy") + btn("复制公众号排版", "copy:html", "link", "copy")
+    : btn("复制首评", "copy:comment", "link", "copy"));
 async function editor(id) {
   editing = await api("article/" + id);
   const a = editing.article,
@@ -464,13 +466,15 @@ async function editor(id) {
       generationCard(editing) +
         factHeader(editing.facts) +
         `<div class="form">${field("标题", "title", a.title)}
- <details><summary>5 个备选标题</summary>${a.titles.map((t, i) => row(btn(t, "pick:" + i, "title"))).join("")}</details>
- ${locked ? "" : `<div class="actions">${btn("切换富文本 / Markdown", "rich")}${btn("选段改写", "rewrite")}</div><div id="toolbar" hidden>${btn("加粗", "format:bold")}${btn("小标题", "format:h2")}${btn("段落", "format:p")}</div><div id="rich" hidden class="rich" contenteditable="true"></div>`}
- ${sub(a.intro)}
- ${field("Markdown 正文 · " + a.body.length + " 字", "body", a.body, "area")}
+ <details><summary>5 个备选标题</summary>${a.titles.map((t, i) => row(locked ? esc(t) : btn(t, "pick:" + i, "title"))).join("")}</details>
+ ${field(wx ? "公众号摘要 · 微信草稿接口取前 100 字" : "笔记摘要 · 仅在内部使用", "intro", a.intro, "area")}
+ <div id="draftMetrics" class="actions"></div>
+ ${locked ? "" : editorTools()}
+ ${field("Markdown 正文", "body", a.body, "area")}
+ <div id="rewriteSlot"></div>
  <div class="cols">${field("标签", "tags", a.tags)}${field("首评建议", "comment", a.comment)}</div>
  <div class="actions">${locked ? "" : btn("保存到草稿箱", "save", "primary")}${btn("手机预览", "preview")}${downloads(id)}</div>
- <div class="actions">${copyBtns(a)}</div>${sub("下载、排版与审核使用已保存版本。修改后需要重新核验。")}</div>`,
+ <div class="actions">${copyBtns(a)}</div>${sub("手机预览会显示当前输入。下载、复制公众号排版与审核使用已保存版本，保存修改后需要重新核验。")}</div>`,
     ) +
       panel(
         "图文素材",
@@ -499,12 +503,13 @@ async function editor(id) {
           .map((v) =>
             row(
               "v" + v.rev + " · " + stamp(v.created) + " · " + esc(v.snapshot.title),
-              btn("载入", "version:" + v.rev, "link"),
+              locked ? "" : btn("载入", "version:" + v.rev, "link"),
             ),
           )
           .join(""),
       ),
   );
+  initEditor();
   if (locked) $$("dialog input,dialog textarea").forEach((x) => (x.readOnly = true));
 }
 function imageEditor(v) {
@@ -517,9 +522,9 @@ function imageEditor(v) {
 function getFields(keys) {
   return Object.fromEntries(keys.map((k) => [k, $("#" + k).value]));
 }
-const articleData = () => getFields(["title", "body", "tags", "comment"]);
+const articleData = () => getFields(["title", "body", "tags", "comment", "intro"]);
 const dirty = () =>
-  editing && $("#body") && Object.entries(articleData()).some(([k, v]) => v !== editing.article[k]);
+  modal.open && editing && $("#body") && Object.entries(articleData()).some(([k, v]) => v !== editing.article[k]);
 async function changed(path, data, id) {
   const v = await api(path, data);
   closeModal();
@@ -532,12 +537,14 @@ async function action(code) {
   const [key, x, y] = code.split(":"),
     a = editing?.article;
   if (
-    (dirty() || factFormOpen()) &&
-    ["edit", "image", "preview", "close"].includes(key) &&
+    (dirty() || factFormOpen() || proposalChanged()) &&
+    ["edit", "image", "version", "close"].includes(key) &&
     !confirm("离开会丢失未保存修改，继续吗？")
   )
     return;
   if (["decide", "wxsend"].includes(key) && dirty()) return toast("请先保存内容，再核验、审核或确认当前版本");
+  if (proposalChanged() && ["decide", "wxsend", "save", "factMark"].includes(key))
+    return toast("请先采用或放弃手动调整的改写建议");
   if (factFormOpen() && ["decide", "wxsend", "save", "version"].includes(key))
     return toast("请先记录或取消核对意见");
   switch (key) {
@@ -736,7 +743,25 @@ async function action(code) {
       document.execCommand(x === "bold" ? "bold" : "formatBlock", false, x);
       break;
     case "rewrite":
-      await rewriteSelected();
+      await startRewrite();
+      break;
+    case "askLocal":
+      await suggest(false);
+      break;
+    case "askModel":
+      await suggest(true);
+      break;
+    case "acceptProposal":
+      acceptProposal();
+      break;
+    case "discardProposal":
+      closeProposal();
+      break;
+    case "undoEdit":
+      undoProposal();
+      break;
+    case "backPreview":
+      returnToEditor();
       break;
     case "aiimage":
       if (confirm("将使用已配置的图片模型与预算生成插画，继续？"))
@@ -788,12 +813,14 @@ async function action(code) {
       break;
     case "pick":
       $("#title").value = a.titles[+x];
+      draftChanged();
       break;
     case "version": {
       if ($("#rich") && !$("#rich").hidden) rich();
       const old = editing.versions.find((v) => v.rev === +x).snapshot;
       for (const k of Object.keys(articleData())) $("#" + k).value = old[k];
       modal.scrollTop = 0;
+      draftChanged();
       toast("已载入历史内容，保存后形成新版本");
       break;
     }
@@ -801,20 +828,11 @@ async function action(code) {
       await changed("article/" + a.id, { ...articleData(), rev: a.rev }, a.id);
       break;
     case "preview":
-      show(
-        "手机预览 · 已保存版本",
-        `<div class="phone">${editing.html}<p>${esc(a.tags)}</p>${editing.assets.map((v) => `<img class="thumb" src="/api/image/${v.id}.png" alt="">`).join("")}</div>${btn("返回编辑", "edit:" + a.id)}`,
-      );
+      await mobilePreview();
       break;
     case "copy":
-      if (x === "html") {
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            "text/html": new Blob([editing.html], { type: "text/html" }),
-            "text/plain": new Blob([a.body], { type: "text/plain" }),
-          }),
-        ]);
-      } else await navigator.clipboard.writeText($("#" + x).value);
+      if (x === "html") return copyLayout(a);
+      await navigator.clipboard.writeText($("#" + x).value);
       toast("已复制");
       break;
     case "image":
@@ -885,7 +903,7 @@ document.addEventListener("keydown", (e) => {
 });
 modal.addEventListener("cancel", (e) => {
   e.preventDefault();
-  action("close");
+  action($("#livePreview") ? "backPreview" : "close");
 });
 modal.addEventListener("dragstart", (e) => {
   const id = e.target.closest("[data-asset]")?.dataset.asset;
@@ -953,6 +971,7 @@ function rich() {
       .join("");
     area.oninput = () => {
       body.value = toMarkdown(area).trim();
+      draftChanged();
     };
     area.onpaste = (e) => {
       e.preventDefault();
@@ -963,21 +982,6 @@ function rich() {
   area.hidden = !toggle;
   $("#toolbar").hidden = !toggle;
   body.closest("label").hidden = toggle;
-}
-async function rewriteSelected() {
-  const el = $("#body"),
-    { selectionStart: start, selectionEnd: end, value } = el;
-  if (!$("#rich").hidden || start === end) {
-    toast("请在 Markdown 编辑区选中一段文字");
-    return;
-  }
-  const result = await api("rewrite", { body: value.slice(start, end) });
-  if (el.value !== value) {
-    toast("正文已改变，请重新选择");
-    return;
-  }
-  if (confirm(result.message + "\n\n" + result.body + "\n\n替换这一段？"))
-    el.setRangeText(result.body, start, end, "select");
 }
 async function importStyle() {
   const file = $("#ref").files[0];
