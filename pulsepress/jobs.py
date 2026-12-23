@@ -7,6 +7,7 @@ import db as d
 import collector
 import editorial as ed
 import visuals
+import optimizer
 
 PLANS={
     "今日工作流":["采集","分析","研究","创作","配图","审核","整理"],
@@ -103,10 +104,9 @@ def stage(name,p):
         return ed.review(p["article"])
     if name=="复盘":
         with d.engine.begin() as c:
-            metrics=d.rows(c,d.performance)
-            result={"记录数":len(metrics),"状态":"已有回填" if metrics else "暂无数据"}
+            result=optimizer.report(c)
             d.put(c,d.logs,dict(day=d.now()[:10]),result=result)
-            return str(result)
+            return result["message"]+"；"+"；".join(result["advice"])
     with d.engine.connect() as c:
         pending=d.rows(c,d.articles,d.articles.c.state=="待审核")
     if name=="整理":

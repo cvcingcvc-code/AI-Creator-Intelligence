@@ -21,6 +21,8 @@ import collector
 import exports
 import jobs
 import visuals
+import wechat
+import optimizer
 
 
 @asynccontextmanager
@@ -88,7 +90,7 @@ def state():
             (d.sources,None),(d.industries,None),(d.keywords,None),(d.raw,600),(d.events,600),(d.topics,600),
             (d.articles,300),(d.assets,2100),(d.runs,50),(d.notes,200),(d.published,300),
             (d.distribution,200),(d.performance,300),(d.feedback,300),(d.usage,300),(d.history,10)]}
-        return dict(**data,config=cfg,now=d.now(),next=next_run,ranked=ed.ranked(c),models={role:bool(os.getenv(role+"_API_KEY") and os.getenv(role+"_MODEL")) for role in ["TEXT","REVIEW","IMAGE","EMBED"]})
+        return dict(**data,wechat=wechat.configured(),report=optimizer.report(c),config=cfg,now=d.now(),next=next_run,ranked=ed.ranked(c),models={role:bool(os.getenv(role+"_API_KEY") and os.getenv(role+"_MODEL")) for role in ["TEXT","REVIEW","IMAGE","EMBED"]})
 
 
 @app.get("/api/topic/{tid}")
@@ -330,6 +332,34 @@ def search(q:str=""):
         else:
             condition=t.c.title.icontains(q,autoescape=True)|t.c.body.icontains(q,autoescape=True)
         return d.rows(c,t,condition,t.c.updated.desc(),100)
+
+
+@app.post("/api/wechat/check")
+def permissions():
+    return wechat.check()
+
+
+class Confirm(BaseModel):
+    rev:int
+    confirm:Literal["仅保存微信草稿"]
+
+
+@app.post("/api/wechat/draft/{aid}")
+def wx_draft(aid:int,p:Confirm):
+    return wechat.submit(aid,p.rev)
+
+
+@app.post("/api/performance/{aid}")
+def metrics(aid:int,p:dict[str,int]):
+    if not p or set(p)-set("阅读 曝光 点赞 收藏 评论 分享 新增关注 人工评分".split()) or min(p.values())<0 or p.get("人工评分",0)>5:
+        raise ValueError("请输入真实非负数据，评分 0 至 5")
+    with d.engine.begin() as c:
+        if not d.one(c,d.published,article=aid):
+            raise ValueError("请先回填发布记录")
+        d.add(c,d.performance,article=aid,metrics=p)
+        if "人工评分" in p:
+            d.add(c,d.feedback,article=aid,rating=p["人工评分"])
+    return {"message":"已记录运营数据"}
 
 
 if __name__=="__main__":

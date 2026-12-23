@@ -126,7 +126,7 @@ function settings(){
  ${panel("配置历史",S.setting_history.map(h=>row(stamp(h.created),btn("恢复","rollback:"+h.id,"link"))).join(""))}</div></div>`;
 }
 function analytics(){
- return panel("真实运营记录",S.performance.map(m=>row(esc(item("articles",m.article)?.title)+sub(JSON.stringify(m.metrics)))).join("")||blank("暂无数据 · 在分发中心回填发布链接后可记录效果"))+panel("已发布作品",articles(S.articles.filter(a=>a.state==="已发布")));
+ return panel("复盘建议",sub(S.report.message)+S.report.advice.map(sub).join(""))+panel("真实运营记录",S.performance.map(m=>row(esc(item("articles",m.article)?.title)+sub(JSON.stringify(m.metrics)))).join("")||blank("暂无数据 · 在分发中心回填发布链接后可记录效果"))+panel("已发布作品",articles(S.articles.filter(a=>a.state==="已发布")));
 }
 function view(){
  switch(page){
@@ -138,7 +138,7 @@ function view(){
  case 5:case 6:return panel("全部稿件",articles(S.articles.filter(a=>a.platform===(page===5?"微信":"小红书"))));
  case 7:return S.articles.map(a=>panel(a.title,gallery(S.visual_assets.filter(v=>v.article===a.id).sort((a,b)=>a.position-b.position)),btn("打开稿件","edit:"+a.id,"link"))).join("")||blank();
  case 8:return panel("等待人工确认",articles(pending()));
- case 9:return panel("已确认与手动分发",articles(S.articles.filter(a=>a.state!=="待审核"))||blank("先到待审核草稿核验来源并确认内容"));
+ case 9:return panel("传送记录", S.distribution_jobs.map(j=>row("#"+j.article+" · "+esc(j.channel)+" · "+esc(j.status)+sub(j.error||j.updated))).join("")||sub("尚未分发"), S.wechat?btn("检测微信权限","wxcheck"):tag("微信未配置 · 手动模式")) +panel("已确认与手动分发",articles(S.articles.filter(a=>a.state!=="待审核"))||blank("先到待审核草稿核验来源并确认内容"));
  case 10:return panel("",toolsRow(true))+panel("历史内容",articles(matches||S.articles));
  case 11:return analytics();
  case 12:return `<div class="grid">${jobsPanel()}<div>${panel("运行状态",schedule(),more(13,"配置"))}${panel("北京时间",daily.map((name,i)=>row(S.config.times[i]+"　"+name,btn("补跑","run:"+name,"link"))).join(""))}</div></div>`;
@@ -191,7 +191,7 @@ async function editor(id){
  <div class="actions">${locked?"":btn("保存到草稿箱","save","primary")}${btn("手机预览","preview")}${downloads(id)}</div>
  <div class="actions">${copyBtns(a)}</div>${sub("下载、排版与审核使用已保存版本。修改后需要重新核验。")}</div>`)+
  panel("图文素材",sub(wx?"点击图片下方名称修改文字和配色。":"拖动卡片调整顺序，点击名称编辑。")+gallery(editing.assets))+
- panel("核验与审核",refs+`<div class="sub">${tag(a.fact_check,"orange")}${a.review.map(([k,v,ok])=>tag((ok?"✓ ":"待查 ")+k+" · "+v,ok?"green":"orange")).join("")}</div><br><div class="actions">${buttons}</div>`)+
+ panel("核验与审核",refs+`<div class="sub">${tag(a.fact_check,"orange")}${a.review.map(([k,v,ok])=>tag((ok?"✓ ":"待查 ")+k+" · "+v,ok?"green":"orange")).join("")}</div><br><div class="actions">${buttons}${wx&&S.wechat&&a.state==="已确认"?btn("存入微信草稿箱","wxsend"):""}</div>`)+
  (a.state==="待手动发布"?panel("手动发布清单",`<p>① 核对来源和配图　② 复制标题、正文和标签　③ 下载图片后在官方后台排版　④ 本人确认发布后回填链接</p><br>${link("打开官方后台",wx?"https://mp.weixin.qq.com/":"https://creator.xiaohongshu.com/")}`):"")+
  panel("版本历史",editing.versions.map(v=>row("v"+v.rev+" · "+stamp(v.created)+" · "+esc(v.snapshot.title),btn("载入","version:"+v.rev,"link"))).join("")));
  if(locked)$$("dialog input,dialog textarea").forEach(x=>x.readOnly=true);
@@ -254,6 +254,8 @@ async function action(code){
   let text=x==="退回"?prompt("填写退回原因"):x==="已发布"?prompt("请粘贴已由你本人发布的作品链接"):"";
   if(text===null)return;
   await changed("decision/"+a.id,{rev:a.rev,action:x,text},a.id);break}
+ case "wxcheck":await changed("wechat/check",{});break;
+ case "wxsend":if(confirm("将上传素材并保存到真实公众号草稿箱，不会公开发布。继续？"))await changed("wechat/draft/"+a.id,{rev:a.rev,confirm:"仅保存微信草稿"},a.id);break;
  case "metrics":show("真实运营数据",panel("",`<div class="form">${["阅读","曝光","点赞","收藏","评论","分享","新增关注","人工评分"].map((v,i)=>field(v,"m"+i,"","number")).join("")}${btn("保存记录","record","primary")}</div>`));break;
  case "record":await changed("performance/"+a.id,Object.fromEntries(["阅读","曝光","点赞","收藏","评论","分享","新增关注","人工评分"].map((k,i)=>[k,$("#m"+i).value]).filter(v=>v[1]!=="")));break;
  }
