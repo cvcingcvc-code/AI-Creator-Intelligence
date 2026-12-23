@@ -192,6 +192,8 @@ def test_live(b):
     click("go:0")
     click("topic:" + str(state["ranked"][0]["id"]))
     expect(page.locator("dialog")).to_contain_text("真实关注度")
+    expect(page.locator("dialog")).to_contain_text("选题依据")
+    expect(page.locator("dialog")).to_contain_text("用于选择科普角度")
     click("close")
     for name in ["微信", "小红书"]:
         a = next(a for a in state["articles"] if a["platform"] == name)

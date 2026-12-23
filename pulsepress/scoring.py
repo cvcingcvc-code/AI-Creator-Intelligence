@@ -2,6 +2,7 @@
 
 import math
 import re
+from bisect import bisect_left
 from collections import defaultdict
 from datetime import datetime
 
@@ -9,6 +10,7 @@ import sqlalchemy as sa
 
 import db as d
 import evidence
+import writing
 from correlate import cues, norm
 from ingest import term_rx
 
@@ -85,7 +87,7 @@ def release_info(ref):
     return is_preview
 
 
-def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, clock):
+def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, clock, signal):
     lead = refs[0]
     q, concept, steps, detail, case, risk, check = lesson
     proof = evidence.coverage(refs)
@@ -97,7 +99,7 @@ def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, c
     summary = lead["excerpt"]
     informative = summary != lead["title"] and len(summary) >= 40
     tokens = list(dict.fromkeys(k for r in refs for k in r["terms"] if k not in ("github", "开源")))[:5]
-    specific = concept != "证据核对"
+    specific = not signal.lesson.manual
     tech_bonus = bool(tokens and informative)
     knowledge = min(
         1,
@@ -108,13 +110,14 @@ def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, c
         + 0.10 * bool(proof["primary"] and proof["candidates"]),
     )
     reasons = [
-        ("有独立摘要" if informative else "详情有限"),
+        ("有摘要" if informative else "详情有限"),
         ("技术切入点为" + concept if specific else "仅可做资料核对"),
     ]
     if tech_bonus:
         reasons.append("匹配术语 " + "、".join(tokens))
     if proof["primary"] and proof["candidates"]:
         reasons.append("可对读媒体与原始说明")
+    reasons.append(signal.describe())
     actionable = specific and informative
     utility = 0.9 if actionable else 0.55 if specific else 0.3
     fit = 0.95 if matched else 0.8 if specific else 0.4
@@ -164,6 +167,8 @@ def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, c
         exclusion.append("说明信息有限")
     if not specific:
         exclusion.append("缺少具体技术切入点")
+    elif not signal.anchor:
+        exclusion.append("只有项目背景，未在本条材料定位到技术术语")
     if preview:
         exclusion.append("预览版或滚动版本")
     tags = list(dict.fromkeys(tag for r in refs for tag in r["tags"]))
@@ -186,6 +191,7 @@ def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, c
         impact=case,
         field="、".join(tags),
         technology=concept,
+        selection=signal.data(),
         steps=steps,
         check=check,
         matched=matched,
@@ -206,40 +212,51 @@ def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, c
     return analysis, parts, tags
 
 
-def families(grouped):
+def families(grouped, topics, written):
+    """Build release and editorial links, skipping unrelated packages and ambiguous dates."""
     chains = defaultdict(list)
-    for event, rows in grouped.items():
+    for eid, rows in grouped.items():
         lead = rows[0]
-        identity = lead["identity"]
-        if identity.startswith("release:") and (when := lead["published"] or lead["time_hint"]):
-            name = identity.split(":", 2)[1]
-            prefix = (lead["version"] or "").partition("==")
-            if prefix[1]:
-                name += "/" + prefix[0]
-            elif "/" in prefix[0]:
-                name += "/" + prefix[0].split("/")[0]
-            chains[name].append((when, event))
-    parents = {}
+        identity, when = lead["identity"], lead["published"]
+        if not identity.startswith("release:") or not when:
+            continue
+        name = identity.split(":", 2)[1]
+        part = (lead["version"] or "").partition("==")
+        if part[1]:
+            name += "/" + part[0]
+        elif "/" in part[0]:
+            name += "/" + part[0].rsplit("/", 1)[0]
+        tid = topics[eid]["id"] if eid in topics else None
+        # A date without time has a range. Do not order it before another release on the same day.
+        latest = when + "T~" if len(when) == 10 else when
+        chains[name].append((latest, when, eid, tid if tid in written else None))
+
+    parents, series = {}, {}
     for versions in chains.values():
-        parent = None
-        for _, eid in sorted(versions):
-            parents[eid] = parent
-            parent = eid
-    return parents
+        all_releases, previous_stories = [], []
+        for end, begin, event, story in sorted(versions):
+            for prior, dest in ((all_releases, parents), (previous_stories, series)):
+                index = bisect_left(prior, (begin,))
+                if index:
+                    dest[event] = prior[index - 1][1]
+            all_releases.append((end, event))
+            if story:
+                previous_stories.append((end, story))
+    return parents, series
 
 
-def analyze(lesson_for):
+def analyze():
     with d.engine.begin() as c:
         clock = datetime.now(d.TZ)
         cfg = d.config(c)
         follows = [k["word"] for k in d.rows(c, d.keywords) if k["kind"] != "黑名单"]
         grouped = evidence.references(c)
-        parents = families(grouped)
         topics = {t["event"]: t for t in d.rows(c, d.topics)}
         events = {e["id"]: e for e in d.rows(c, d.events)}
         cards = {k["topic"]: k for k in d.rows(c, d.cards)}
         articles = {v["id"]: v for v in d.rows(c, d.articles)}
         written = {a["topic"] for a in articles.values()}
+        parents, series = families(grouped, topics, written)
         prior = {}
         for a in articles.values():
             if a["topic"] in cards:
@@ -257,13 +274,15 @@ def analyze(lesson_for):
         for eid, refs in grouped.items():
             event = events[eid]
             lead = refs[0]
-            lesson = lesson_for(lead)
+            signal = writing.select(lead, used=prior)
+            lesson = signal.lesson.materials()
             topic = topics.get(eid)
             tid = topic and topic["id"]
             done = tid in written
             if done and tid in cards:
                 old = cards[tid]
                 info = event["analysis"] or {}
+                signal = writing.select(lead, old["concept"])
                 lesson = (
                     topic["angle"],
                     old["concept"],
@@ -274,11 +293,27 @@ def analyze(lesson_for):
                     info.get("check", lesson[-1]),
                 )
             angle, concept, _, detail, case, risk, _ = lesson
+            if signal.lesson.manual and not done:
+                subject = lead["title_zh"] or lead["title"]
+                angle = subject[:34].rstrip() + ("…" if len(subject) > 34 else "") + "，哪些信息还要查？"
             previous = prior.get(concept)
-            parent = parents.get(eid, event["parent"])
+            earlier = series.get(eid)
+            parent = parents.get(eid) if lead["identity"].startswith("release:") else event["parent"]
             data, parts, tags = evaluate(
-                refs, lesson, cfg["weights"], follows, ratings[lead["name"]], done, previous, parent, clock
+                refs,
+                lesson,
+                cfg["weights"],
+                follows,
+                ratings[lead["name"]],
+                done,
+                previous,
+                parent,
+                clock,
+                signal,
             )
+            if earlier:
+                data["previous_topic"] = earlier
+                parts[-1]["reason"] += " · 可对照同项目的历史稿件"
             total = sum(p["score"] for p in parts)
             updates = dict(analysis=data, tags=tags, parent=parent)
             if not done:

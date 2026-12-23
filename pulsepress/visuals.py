@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 import db as d
+import writing
 
 
 @lru_cache(48)
@@ -36,14 +37,20 @@ def generate(aid):
         diagram = ("原理图", k["concept"] + "如何运作？", e["analysis"]["steps"], "流程")
         items = [("封面", a["title"], k["concept"], "封面"), diagram]
         if a["platform"] == "小红书":
+            note = d.one(c, d.notes, topic=a["topic"])
+            ref = note["evidence"][0]
+            signal = writing.select(ref, k["concept"])
+            current = signal.lesson.concept == k["concept"]
+            statement = writing.news(ref, signal) if current else e["title"]
+            question = signal.lesson.ask if current else "你最想复查哪一步？"
             items = [
                 items[0],
-                ("动态", "发生了什么？", e["title"] + "。这次从一个角度切入：" + k["concept"] + "。", "知识"),
+                ("动态", "资料里提到了什么？", statement, "知识"),
                 ("原理", k["concept"], k["explanation"], "知识"),
                 diagram,
                 ("实践", "试试这个场景", k["sample"], "知识"),
                 ("提醒", "别忽略这个细节", k["caution"] + "。", "知识"),
-                ("互动", "换你来试一次", f"把{e['analysis']['check']}放在一起看。你最想验证哪一步？", "知识"),
+                ("互动", "换你来试一次", f"可以核对{e['analysis']['check']}。{question}", "知识"),
             ]
         for i, (kind, title, content, template) in enumerate(items):
             d.add(

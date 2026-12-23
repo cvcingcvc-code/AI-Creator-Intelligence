@@ -20,6 +20,10 @@ python3.12 -m venv .venv
 
 用 `.venv/bin/python verify_sources.py --repeat 2` 从独立空库重测所有启用的内置信息源。追加 `--markdown test-results/probe.md` 可写本地报告，请先创建 test-results 目录。该命令不读取日常稿件，不调用付费接口。历史实测见 [逐个来源的结果与样本](SOURCE_REPORT.md)。
 
+### 从情报到双平台文稿
+
+在选题详情中查看「选题依据」。写作优先寻找原始题名或摘要中能定位的词，再引出适合普通读者的生活场景。24 个技术专题供本地创作，不依赖模型。另有两个资料核对专题，仅供手动使用。素材有限时自动减少数量。查看[本地写作与样本检验](WRITING.md)。
+
 ## 日常与开发
 
 - [第一次使用指南](第一次使用指南.md) · [模型连接指南](MODEL_GUIDE.md) · [部署与备份](DEPLOYMENT.md) · [测试报告](TEST_REPORT.md)

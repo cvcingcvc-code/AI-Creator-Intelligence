@@ -3,6 +3,8 @@
 !*.py
 !static/
 !static/**
+!writing/
+!writing/**
 !migrations/
 !migrations/**
 **/__pycache__

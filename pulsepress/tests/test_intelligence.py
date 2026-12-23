@@ -290,3 +290,64 @@ class Sources(Isolated):
         with d.engine.connect() as c:
             self.assertEqual(d.one(c, d.sources, name="Ollama")["status"], "无匹配")
             self.assertEqual(len(d.rows(c, d.raw)), 1)
+
+
+class FollowUp(Isolated):
+    def test_dated_release_and_written_links(self):
+        def item(day, version):
+            return [dict(identity="release:a:" + version, published=day, version=version)]
+
+        refs = {
+            1: item("2026-01-10", "demo==1.0"),
+            2: item("2026-01-11", "demo==1.1"),
+            3: item("2026-01-12", "demo==1.2"),
+            4: item("2026-01-13", "other==1.2"),
+            5: item("2026-01-12T12:00:00+08:00", "demo==1.3"),
+            6: item(None, "demo==1.4"),
+        }
+        parents, series = scoring.families(refs, {k: dict(id=100 + k) for k in refs}, {101, 104})
+        self.assertEqual(parents, {2: 1, 3: 2, 5: 2})
+        self.assertEqual(series, {2: 101, 3: 101, 5: 101})
+
+    def test_new_material_changes_angle_and_retains_original(self):
+        self.use("Claude Code")
+        now = datetime.now(d.TZ)
+
+        def collect(items):
+            entries = [
+                (
+                    f"Claude Code 发布 v{i}",
+                    f"https://github.com/anthropics/claude-code/releases/tag/v{i}",
+                    (now - timedelta(days=10 - i)).isoformat(),
+                    text,
+                    None,
+                )
+                for i, text in items
+            ]
+            with patch("collector.fetch", return_value=(entries, None)):
+                collector.collect()
+            editorial.analyze()
+
+        collect([(1, "MCP support for querying the demonstration store inventory.")])
+        with patch("editorial.get_bytes", return_value=b"<title>v1</title>"):
+            aid = editorial.write(1, "微信")
+        with d.engine.connect() as c:
+            initial = d.one(c, d.articles, id=aid)
+            self.assertEqual(d.one(c, d.cards, topic=1)["concept"], "MCP 工具发现")
+        collect(
+            [
+                (2, "MCP clients now display a context window report for the test environment."),
+                (3, "MCP clients for inventory checking in this demonstration."),
+                (4, "Regular maintenance release with no documented technological details."),
+            ]
+        )
+        with d.engine.connect() as c:
+            choices = editorial.ranked(c)
+            self.assertEqual(len(choices), 1)
+            t = choices[0]
+            self.assertEqual(d.one(c, d.cards, topic=t["id"])["concept"], "上下文窗口")
+            self.assertEqual(d.one(c, d.events, id=t["event"])["analysis"]["previous_topic"], 1)
+            self.assertEqual(initial, d.one(c, d.articles, id=aid))
+            self.assertEqual(len(d.rows(c, d.versions)), 1)
+            self.assertEqual(d.one(c, d.topics, id=1)["stage"], "已创作")
+            self.assertEqual(len(d.rows(c, d.scores, d.scores.c.topic == 1)), 2)

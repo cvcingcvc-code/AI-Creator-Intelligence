@@ -9,7 +9,7 @@
 | POST /api/models/{role}/probe | slot、model，仅读取所选目录，不请求生成，返回匹配项和脱敏状态 |
 | POST /api/models/{role}/select | slot 取 primary、alternate 或 disabled，前两项需传允许的 model |
 | POST /api/models/{role}/trial | 仅本机 TEXT 或 REVIEW，固定测试问题，最多 180 输出 Token |
-| GET /api/topic/{tid} | 事件、八维分、知识卡、历史进展 parent、逐条出处 citations 和研究笔记 |
+| GET /api/topic/{tid} | 事件、八维分、知识卡、历史进展 parent、可对照的历史稿件 related、选题依据 event.analysis.selection、逐条出处 citations 和研究笔记 |
 | GET /api/radar | 全库分页检索，支持 q、industry、category、source、days、evidence、order、page。每页 20 个事件，按资料时间、入库或评分排序。 |
 | GET /api/source/{sid}/checks | 最近 12 次诊断、主地址错误、请求路径、公开样本和限流时间 |
 | GET /api/source/{sid}/leads | 最多 10 条二次目录中标记的相关线索，原文可用性另行确认 |

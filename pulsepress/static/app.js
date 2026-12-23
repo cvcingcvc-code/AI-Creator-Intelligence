@@ -381,13 +381,16 @@ async function run(kind, topic, platform) {
 }
 
 async function topic(id) {
-  const { topic: t, event: e, score, citations, note, card, parent: former } = await api("topic/" + id);
+  const { topic: t, event: e, score, citations, note, card, parent: former, related } = await api("topic/" + id);
   show(
     "选题详情",
     panel(
       t.angle,
       sub(e.title) +
         (former ? btn("上次进展 · " + former.angle, "topic:" + former.id, "link") : "") +
+        (related || [])
+          .map((a) => row(btn("历史" + a.platform + "稿 · " + a.title, "edit:" + a.id, "link"), tag(a.state)))
+          .join("") +
         `<div class="sub">${e.tags.map((x) => tag(x)).join("")}</div><br><div class="actions">${btn("研究原文", "research:" + id)}${btn("生成公众号文章", "write:" + id + ":微信", "primary")}${btn("生成小红书笔记", "write:" + id + ":小红书", "primary")}</div>`,
       tag(t.score + " / 100"),
     ) +
@@ -400,6 +403,7 @@ async function topic(id) {
      信息类型: e.analysis.attribution,
      企业与机构: e.analysis.owners?.join("、") || "缺少直接出处",
      技术切入点: e.analysis.technology,
+     选题依据: e.analysis.selection?.basis || "原有选题，重新分析后可见",
      关注证据: e.analysis.attention,
      公众观点: e.analysis.sentiment,
      潜在风险: e.analysis.reasoning,

@@ -234,7 +234,15 @@ def get_topic(tid: int):
         t = require(c, d.topics, tid)
         event = require(c, d.events, t["event"])
         parent = d.one(c, d.topics, event=event["parent"]) if event["parent"] else None
+        prior = (event["analysis"] or {}).get("previous_topic")
+        related = []
+        if prior:
+            related = [
+                {k: a[k] for k in ("id", "title", "state", "platform")}
+                for a in d.rows(c, d.articles, d.articles.c.topic == prior)
+            ]
         return dict(
+            related=related,
             topic=t,
             citations=evidence.references(c, t["event"])[t["event"]],
             parent=parent,
