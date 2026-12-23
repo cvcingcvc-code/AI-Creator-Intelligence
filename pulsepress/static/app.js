@@ -43,6 +43,7 @@ let S,page=0,editing,activeVisual,toastTimer,watching=false,filter="",industry="
 if(localStorage.getItem("theme")==="dark") document.body.classList.add("dark");
 async function api(path,data){
  const r=await fetch("/api/"+path,data===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Pulse":"1"},body:JSON.stringify(data)});
+ if(r.status===403)throw Error("没有修改权限，请使用管理员账号");
  const json=await r.json();
  if(!r.ok) throw Error(typeof json.detail==="string"?json.detail:json.detail?.[0]?.msg||"操作失败");
  return json;
@@ -88,7 +89,7 @@ function schedule(){
 }
 function dashboard(){
  const ok=S.sources.filter(s=>s.status==="正常"&&s.enabled).length;
- const count=key=>S[key].filter(today).length;
+ const count=key=>S.counts[key];
  return `<div class="stats">${stat("radar","blue","今日采集",count("raw_items"),ok+" 个可用来源") +stat("bolt","orange","新增热点",count("events"),"高价值选题 "+S.ranked.filter(t=>t.score>=75).length+" 个")+stat("doc","green","今日创作",count("articles"),"已生成 "+count("visual_assets")+" 张配图")+stat("review","purple","待审核稿件",pending().length,"已发布 "+S.publish_records.length+" 篇")}</div>`+
  `<div class="grid">${panel("高价值选题",topicRows(S.ranked.slice(0,5))||blank("点击「执行今日工作流」开始采集与研究"),more(3),"bulb")}${panel("行业分布",distribution(),more(2,"分析"),"pie")}</div>
  <div class="grid">${panel("待审核草稿",articles(pending().slice(0,4)),more(8),"review")}${panel("自动化任务",schedule(),more(12,"管理"),"clock")}</div>`+
@@ -141,7 +142,7 @@ function view(){
  case 9:return panel("传送记录", S.distribution_jobs.map(j=>row("#"+j.article+" · "+esc(j.channel)+" · "+esc(j.status)+sub(j.error||j.updated))).join("")||sub("尚未分发"), S.wechat?btn("检测微信权限","wxcheck"):tag("微信未配置 · 手动模式")) +panel("已确认与手动分发",articles(S.articles.filter(a=>a.state!=="待审核"))||blank("先到待审核草稿核验来源并确认内容"));
  case 10:return panel("",toolsRow(true))+panel("历史内容",articles(matches||S.articles));
  case 11:return analytics();
- case 12:return `<div class="grid">${jobsPanel()}<div>${panel("运行状态",schedule(),more(13,"配置"))}${panel("北京时间",daily.map((name,i)=>row(S.config.times[i]+"　"+name,btn("补跑","run:"+name,"link"))).join(""))}</div></div>`;
+ case 12:return `<div class="grid">${jobsPanel()}<div>${panel("运行状态",schedule()+row("每日 03:15 · SQLite",btn("立即备份","run:备份","link")),more(13,"配置"))}${panel("北京时间",daily.map((name,i)=>row(S.config.times[i]+"　"+name,btn("补跑","run:"+name,"link"))).join(""))}</div></div>`;
  case 13:return settings();
  }
 }

@@ -1,0 +1,8 @@
+*
+!requirements.txt
+!*.py
+!static/
+!static/**
+!migrations/
+!migrations/**
+**/__pycache__

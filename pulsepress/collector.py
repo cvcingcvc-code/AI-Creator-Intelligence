@@ -1,4 +1,5 @@
 import hashlib
+import os
 import html
 import ipaddress
 import re
@@ -52,6 +53,9 @@ def seed(c):
     for name,url,kind,trust in sources:
         if not d.one(c,d.sources,url=url):
             d.add(c,d.sources,name=name,url=url,kind=kind,trust=trust,enabled=True,status="未检测",count=0)
+    search="https://api.search.brave.com/res/v1/web/search"
+    if not d.one(c,d.sources,url=search):
+        d.add(c,d.sources,name="Brave Search",url=search,kind="search",trust=7,enabled=False,status="未配置",count=0)
     for name, terms in CATEGORIES.items():
         if not d.one(c,d.industries,name=name):
             d.add(c,d.industries,name=name,terms=terms.replace("\u00a0","~").split(" "))
@@ -85,9 +89,38 @@ def get_bytes(url,custom=False):
         return bytes(content)
 
 
+def web_search(url):
+    key=os.getenv("SEARCH_API_KEY")
+    cap=int(os.getenv("SEARCH_DAILY_LIMIT") or 0)
+    if os.getenv("PULSE_ENABLE_PAID")!="1" or not key or cap<=0:
+        raise ValueError("需显式启用搜索和限额")
+    with d.engine.begin() as c:
+        cfg=d.config(c)
+        name="search_daily"
+        stored=d.one(c,d.settings,name=name)
+        value=stored["value"] if stored else {}
+        day=d.now()[:10]
+        count=value.get(day,0)
+        if count>=cap:
+            raise ValueError("搜索已达日限额")
+        words=[k["word"] for k in d.rows(c,d.keywords) if k["kind"]!="黑名单"]
+        d.put(c,d.settings,dict(name=name),value={day:count+1})
+    query="AI "+(" OR ".join(words[:8]) if words else "artificial intelligence")
+    params={"q":query[:300],"freshness":"pw","count":15}
+    if cfg["language"]!="全部":
+        params["search_lang"]="zh-hans" if cfg["language"]=="中文" else "en"
+    result=httpx.get(url,params=params,headers={"X-Subscription-Token":key},verify=TLS,timeout=12)
+    result.raise_for_status()
+    for row in result.json().get("web",{}).get("results",[]):
+        yield clean(row["title"]),row["url"],None,clean(row.get("description")),None
+
+
 def parse(source):
     import json
     name,kind=source["name"],source["kind"]
+    if kind=="search":
+        yield from web_search(source["url"])
+        return
     data=get_bytes(source["url"],kind=="custom")
     if kind=="github":
         for v in json.loads(data):
@@ -114,6 +147,8 @@ def fetch(source):
     try:
         results=list(parse(source))
         return results,None if results else "没有可识别的条目"
+    except ValueError as e:
+        return [],str(e) if source["kind"]=="search" and str(e) in ("搜索已达日限额","需显式启用搜索和限额") else "无效来源或格式"
     except httpx.HTTPStatusError as e:
         return [],f"HTTP {e.response.status_code}"
     except Exception as e:
@@ -156,6 +191,8 @@ def collect():
                     continue
                 accepted+=1
                 key=re.sub(r"[^\w.]+","",title.casefold())
+                if not key:
+                    continue
                 title_key=digest(key)
                 # Version identifiers disambiguate repeated generic patch messages.
                 fingerprint=digest((title if src["kind"]=="github" or len(summary)<55 else "")+summary)
@@ -165,7 +202,7 @@ def collect():
                     old=found[0]
                     if old["url"]==url and old["source"]==src["id"] and heat is not None:
                         d.edit(c,d.raw,old["id"],heat=heat)
-                    if old["url"]==url or old["source"]==src["id"]:
+                    if old["url"]==url or old["source"]==src["id"] or d.one(c,d.raw,url=url):
                         duplicate+=1
                         continue
                     event_id=old["event"]

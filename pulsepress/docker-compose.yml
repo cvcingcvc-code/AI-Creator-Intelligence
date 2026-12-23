@@ -1,0 +1,26 @@
+services:
+  pulsepress:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8765:8765"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PULSE_PASSWORD: ${PULSE_PASSWORD:?Set PULSE_PASSWORD in .env}
+      PULSE_DATA: /var/lib/pulsepress
+      PULSE_PORT: '8765'
+    volumes:
+      - pulse-data:/var/lib/pulsepress
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD","python","-c","import socket; socket.create_connection(('127.0.0.1',8765),3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  pulse-data:

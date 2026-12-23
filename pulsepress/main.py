@@ -39,7 +39,7 @@ async def lifespan(app):
         d.init()
         jobs.start()
         yield
-        jobs.scheduler.shutdown()
+        jobs.shutdown()
 
 
 app=FastAPI(title="北辰智能内容引擎",lifespan=lifespan)
@@ -54,8 +54,13 @@ async def protect(request:Request,call_next):
     if not pwd and host.split(":")[0] not in ("localhost","127.0.0.1","testserver"):
         return Response("Use localhost or configure PULSE_PASSWORD",403)
     if pwd:
-        value="Basic "+base64.b64encode(("admin:"+pwd).encode()).decode()
-        if not secrets.compare_digest(request.headers.get("authorization","").encode(),value.encode()):
+        def authorized(username,password):
+            value=b"Basic "+base64.b64encode((username+":"+password).encode())
+            return password and secrets.compare_digest(request.headers.get("authorization","").encode(),value)
+        if authorized("viewer",os.getenv("PULSE_VIEWER_PASSWORD","")):
+            if request.method not in ("GET","HEAD"):
+                return Response(status_code=403)
+        elif not authorized("admin",pwd):
             return Response(status_code=401,headers={"WWW-Authenticate":'Basic realm="PulsePress"'})
     if request.method not in ("GET","HEAD") and ((origin and urlsplit(origin).netloc!=host) or request.headers.get("X-Pulse")!="1"):
         return Response(status_code=403)
@@ -88,12 +93,13 @@ def state():
         cfg=d.config(c)
         clock=datetime.now(d.TZ)
         next_run=next((f"{t:%m-%d %H:%M} · {k}" for t,k in jobs.schedule(cfg,clock) if t>clock),"已暂停")
+        counts={t.name:c.scalar(d.sa.select(d.sa.func.count()).select_from(t).where(t.c.created.startswith(d.now()[:10]))) for t in [d.raw,d.events,d.articles,d.assets]}
         data={t.name:d.rows(c,t,order=t.c.id.desc(),limit=n) for t,n in [
             (d.sources,None),(d.industries,None),(d.keywords,None),(d.raw,600),(d.events,600),(d.topics,600),
             (d.articles,300),(d.assets,2100),(d.runs,50),(d.notes,200),(d.published,300),
             (d.distribution,200),(d.performance,300),(d.feedback,300),(d.usage,300),(d.history,10)]}
         profiles=[dict(id=v["id"],name=v["name"],prefs=v["prefs"]) for v in d.rows(c,d.styles,order=d.styles.c.id.desc(),limit=30)]
-        return dict(**data,profiles=profiles,wechat=wechat.configured(),report=optimizer.report(c),config=cfg,now=d.now(),next=next_run,ranked=ed.ranked(c),models={role:bool(models.options(role)) for role in ["TEXT","REVIEW","IMAGE","EMBED"]})
+        return dict(**data,counts=counts,profiles=profiles,wechat=wechat.configured(),report=optimizer.report(c),config=cfg,now=d.now(),next=next_run,ranked=ed.ranked(c),models={role:bool(models.options(role)) for role in ["TEXT","REVIEW","IMAGE","EMBED"]})
 
 
 @app.get("/api/topic/{tid}")
@@ -149,7 +155,8 @@ def article(aid:int):
 @app.post("/api/article/{aid}")
 def update(aid:int,p:Draft):
     with d.engine.begin() as c:
-        if require(c,d.articles,aid)["rev"]!=p.rev:
+        require(c,d.articles,aid)
+        if c.execute(d.articles.update().where(d.articles.c.id==aid,d.articles.c.rev==p.rev).values(updated=d.now())).rowcount!=1:
             raise HTTPException(409,"版本冲突，请重新打开草稿")
         rev=ed.save(c,aid,**p.model_dump(exclude={"rev"}))
         return {"rev":rev}
@@ -224,14 +231,20 @@ def decide(aid:int,data:Decision):
         if a["state"]=="已发布" or a["rev"]!=data.rev:
             raise ValueError("已发布或版本发生变化")
         state=a["state"]
+        if c.execute(d.articles.update().where(d.articles.c.id==aid,d.articles.c.rev==data.rev,d.articles.c.state==state).values(updated=d.now())).rowcount!=1:
+            raise HTTPException(409,"状态已改变，请刷新")
         if action=="核验":
             d.edit(c,d.articles,aid,fact_check="已核验",updated=d.now())
         elif action=="退回":
+            if state=="待手动发布":
+                raise ValueError("请通过保存新版本重新审核")
             if not data.text.strip():
                 raise ValueError("请填写原因")
             d.add(c,d.feedback,article=aid,reason=data.text)
             state="待审核"
         elif action=="通过":
+            if state!="待审核":
+                raise ValueError("当前状态不允许再次确认")
             if a["fact_check"]!="已核验" or not a["review"]:
                 raise ValueError("请先执行审核并人工核验来源")
             state="已确认"
@@ -308,7 +321,10 @@ class Entry(BaseModel):
 def entry(p:Entry):
     with d.engine.begin() as c:
         if p.kind=="订阅源":
-            url=collector.public_url(p.value,True)
+            try:
+                url=collector.public_url(p.value,True)
+            except OSError as e:
+                raise ValueError("无法解析订阅源地址") from e
             if d.one(c,d.sources,url=url) or d.one(c,d.sources,name=p.word):
                 raise ValueError("源名称或链接重复")
             d.add(c,d.sources,name=p.word,url=url,kind="custom",enabled=True,trust=7,status="未检测",count=0)

@@ -1,5 +1,6 @@
 """Isolated deterministic regression. No public writes or paid calls."""
 import os
+import secrets
 from pathlib import Path
 import tempfile
 import time
@@ -13,7 +14,6 @@ import jobs
 import collector
 import editorial as ed
 import visuals
-import wechat
 from main import app
 from fastapi.testclient import TestClient
 
@@ -41,6 +41,17 @@ class Workflow(unittest.TestCase):
     def post(self,path,data):
         return self.client.post("/api/"+path,json=data)
 
+    def test_backup(self):
+        import backup
+        import sqlite3
+        arc=backup.snapshot()
+        dest=Path(tmp.name)/"restore"
+        backup.restore(arc,dest)
+        with sqlite3.connect(dest/"pulse.db") as c:
+            self.assertEqual(c.execute("select count(*) from articles").fetchone()[0],2)
+        with self.assertRaises(ValueError):
+            backup.restore(arc,dest)
+
     def test_evidence(self):
         state=self.client.get("/api/state").json()
         self.assertEqual(len(state["raw_items"]),1)
@@ -53,7 +64,7 @@ class Workflow(unittest.TestCase):
 
     def test_model_budget_and_failure(self):
         import models
-        with patch.dict(os.environ,PULSE_ENABLE_PAID="1",TEXT_BASE_URL="https://example.org/v1",TEXT_MODEL="mock",TEXT_API_KEY="mock",TEXT_USD_PER_MILLION="1"),patch("models.httpx.post") as model:
+        with patch.dict(os.environ,PULSE_ENABLE_PAID="1",TEXT_BASE_URL="https://example.org/v1",TEXT_MODEL="mock",TEXT_API_KEY=secrets.token_hex(12),TEXT_USD_PER_MILLION="1"),patch("models.httpx.post") as model:
             self.assertIsNone(models.call("TEXT","test",12))
             model.assert_not_called()
             with d.engine.begin() as c:
@@ -106,7 +117,7 @@ class Workflow(unittest.TestCase):
                         return
             self.fail("recovered job not executed")
         finally:
-            jobs.scheduler.shutdown()
+            jobs.shutdown()
 
     def test_manual_and_no_publish(self):
         def decide(action,text=""):
@@ -129,7 +140,7 @@ class Workflow(unittest.TestCase):
         data={"rev":1,"confirm":"仅保存微信草稿"}
         self.assertEqual(self.post("wechat/draft/1",data).status_code,400)
         replies=[{"access_token":"mock","expires_in":7200},{"total_count":0},{"media_id":"cover"},{"url":"https://example.org/mock.png"},{"media_id":"draft"}]
-        with patch.dict(os.environ,WECHAT_APPID="mock",WECHAT_SECRET="mock"),patch("wechat.httpx.request",side_effect=[Mock(status_code=200,json=Mock(return_value=r)) for r in replies]) as mock:
+        with patch.dict(os.environ,WECHAT_APPID="mock",WECHAT_SECRET=secrets.token_hex(12)),patch("wechat.httpx.request",side_effect=[Mock(status_code=200,json=Mock(return_value=r)) for r in replies]) as mock:
             self.assertEqual(self.post("wechat/check",{}).status_code,200)
             r=self.post("wechat/draft/1",data);self.assertEqual(r.status_code,200,r.text)
             self.assertEqual(self.post("wechat/draft/1",data).status_code,400)
@@ -143,9 +154,12 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.client.post("/api/run",json={"kind":"整理"},headers={"origin":"https://invalid.example"}).status_code,403)
         self.assertEqual(self.post("entry",dict(kind="订阅源",word="local",value="https://127.0.0.1/test")).status_code,400)
         self.assertEqual(self.post("article/1",dict(title="bad",body="wrong",tags="",comment="",rev=999)).status_code,409)
-        with patch.dict(os.environ,PULSE_PASSWORD="test"):
+        admin,viewer=secrets.token_hex(12),secrets.token_hex(12)
+        with patch.dict(os.environ,PULSE_PASSWORD=admin,PULSE_VIEWER_PASSWORD=viewer):
+            self.assertEqual(self.client.get("/api/state",auth=("viewer",viewer)).status_code,200)
+            self.assertEqual(self.client.post("/api/run",json={"kind":"整理"},auth=("viewer",viewer)).status_code,403)
             self.assertEqual(self.client.get("/api/state").status_code,401)
-            self.assertEqual(self.client.get("/api/state",auth=("admin","test")).status_code,200)
+            self.assertEqual(self.client.get("/api/state",auth=("admin",admin)).status_code,200)
 
 if __name__=="__main__":
     unittest.main()

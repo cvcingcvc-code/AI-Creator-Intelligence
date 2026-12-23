@@ -1,6 +1,6 @@
 """A single durable worker. Idempotent stages resume after the last checkpoint."""
 from datetime import datetime,timedelta
-from threading import Lock
+from threading import Lock, Event, Thread
 from time import monotonic
 from apscheduler.schedulers.background import BackgroundScheduler
 import db as d
@@ -8,16 +8,19 @@ import collector
 import editorial as ed
 import visuals
 import optimizer
+import backup
 
 PLANS={
     "今日工作流":["采集","分析","研究","创作","配图","审核","整理"],
     "全网检索":["采集","分析"],"分析":["分析"],"研究":["分析","研究"],
     "创作":["创作"],"配图":["配图"],"批量审核":["审核"],"图文审核":["配图","审核"],
-    "整理":["整理"],"复盘":["复盘"],"指定研究":["指定研究"],"指定创作":["指定创作","指定配图","指定审核"],
+    "备份":["备份"],"整理":["整理"],"复盘":["复盘"],"指定研究":["指定研究"],"指定创作":["指定创作","指定配图","指定审核"],
 }
 DAILY=["分析","研究","创作","图文审核","整理","复盘"]
 scheduler=BackgroundScheduler(timezone=d.TZ)
 queue_lock=Lock()
+stop=Event()
+worker=None
 active=("排队中","执行中")
 
 
@@ -40,8 +43,12 @@ def schedule(cfg,clock):
     tasks=[]
     for day in [clock.date(),clock.date()+timedelta(days=1)]:
         start=datetime.combine(day,datetime.min.time(),tzinfo=d.TZ)
-        for m in range(0,1440,cfg["interval"]):
+        # Anchor intervals across midnight, including those that do not divide a day.
+        first=(-((day-datetime(2020,1,1).date()).days*1440))%cfg["interval"]
+        for m in range(first,1440,cfg["interval"]):
             tasks.append((start+timedelta(minutes=m),"今日工作流" if cfg["mode"]=="持续" else "全网检索"))
+        if d.engine.dialect.name=="sqlite":
+            tasks.append((start+timedelta(hours=3,minutes=15),"备份"))
         for name,hhmm in zip(DAILY,cfg["times"]):
             tasks.append((datetime.fromisoformat(f"{day}T{hhmm}").replace(tzinfo=d.TZ),name))
     return sorted(tasks,key=lambda x:x[0])
@@ -66,6 +73,7 @@ def produce():
     ranked,limits=selected()
     result=[]
     for t in ranked:
+        checkpoint()
         if len(result)>=limits[2]:
             break
         with d.engine.connect() as c:
@@ -94,7 +102,11 @@ def stage(name,p):
         return ed.analyze()
     if name=="研究":
         ranked,_=selected()
-        return "；".join(ed.research(t["id"]) for t in ranked) or "暂无达标选题"
+        result=[]
+        for t in ranked:
+            checkpoint()
+            result.append(ed.research(t["id"]))
+        return "；".join(result) or "暂无达标选题"
     if name=="创作":
         return produce()
     if name=="指定研究":
@@ -106,6 +118,8 @@ def stage(name,p):
         return visuals.generate(p["article"])
     if name=="指定审核":
         return ed.review(p["article"])
+    if name=="备份":
+        return "备份已校验 · "+backup.snapshot().name
     if name=="复盘":
         with d.engine.begin() as c:
             result=optimizer.report(c)
@@ -116,10 +130,33 @@ def stage(name,p):
     if name=="整理":
         return f"{len(pending)} 份待人工确认，未分发"
     fn=visuals.generate if name=="配图" else ed.review
-    return "；".join(fn(a["id"]) for a in pending) or "暂无待处理稿件"
+    result=[]
+    for article in pending:
+        checkpoint()
+        result.append(fn(article["id"]))
+    return "；".join(result) or "暂无待处理稿件"
+
+
+class Cancelled(Exception):
+    pass
+
+
+current_id=None
+deadline=0
+
+
+def checkpoint():
+    if current_id is None:
+        return
+    if monotonic()>deadline:
+        raise TimeoutError("步骤超时")
+    with d.engine.connect() as c:
+        if stop.is_set() or d.one(c,d.runs,id=current_id)["cancel"]:
+            raise Cancelled()
 
 
 def work():
+    global current_id,deadline
     with d.engine.begin() as c:
         jobs=d.rows(c,d.runs,d.runs.c.status==active[0],d.runs.c.id,1)
         if not jobs:
@@ -139,13 +176,20 @@ def work():
         step=steps[index]
         start=monotonic()
         try:
+            current_id=jid
+            deadline=start+300
             message=stage(step,p)
+            checkpoint()
             if monotonic()-start>300:
                 raise TimeoutError("步骤超时")
             record.append(f"{d.now()[11:19]} · {step} · {message}")
             with d.engine.begin() as c:
                 d.edit(c,d.runs,jid,step=index+1,params=p,log=record,updated=d.now(),error=None,
                        status="完成" if index+1==len(steps) else active[1])
+        except Cancelled:
+            with d.engine.begin() as c:
+                d.edit(c,d.runs,jid,status=active[0] if stop.is_set() else "已取消",updated=d.now())
+            return
         except Exception as ex:
             msg=step+" · "+(str(ex)[:140] if isinstance(ex,(ValueError,RuntimeError,TimeoutError)) else type(ex).__name__)
             record.append(f"{d.now()[11:19]} · 失败 · {msg}")
@@ -154,10 +198,32 @@ def work():
                        attempts=job["attempts"]+1,error=msg,log=record,updated=d.now())
             return
 
+        finally:
+            current_id=None
+
+
+def loop():
+    import logging
+    while not stop.wait(.6):
+        try:
+            work()
+        except Exception:
+            logging.exception("队列执行异常")
+
+
+def shutdown():
+    stop.set()
+    scheduler.shutdown()
+    if worker:
+        worker.join(timeout=60)
+
 
 def start():
+    global worker
+    stop.clear()
     with d.engine.begin() as c:
         c.execute(d.runs.update().where(d.runs.c.status==active[1]).values(status=active[0]))
     scheduler.add_job(tick,"interval",seconds=20,next_run_time=datetime.now(d.TZ),coalesce=True)
-    scheduler.add_job(work,"interval",seconds=1,max_instances=1,coalesce=True)
     scheduler.start()
+    worker=Thread(target=loop,daemon=True)
+    worker.start()

@@ -103,6 +103,12 @@ def test_live(b):
         click("go:5" if name=="微信" else "go:6")
         click(f"edit:{aid}")
         page.fill("#title","浏览器保存 · "+name)
+        click("rich")
+        page.locator("#rich").click()
+        page.keyboard.press("Control+End")
+        page.keyboard.insert_text("编辑检查")
+        click("rich")
+        assert "编辑检查" in page.locator("#body").input_value()
         click("save")
         expect(page.locator("dialog>div>h2")).to_contain_text("v2")
         for key in ["title","body","tags"]:
@@ -132,9 +138,23 @@ def test_live(b):
         click("redraw")
         expect(page.locator("dialog>div>h2")).to_contain_text("v3")
         assert read("article/"+str(aid))["assets"][0]["heading"]=="测试标题"
+        if name=="小红书":
+            tiles=page.locator("dialog [data-asset]")
+            tiles.nth(1).drag_to(tiles.nth(2))
+            expect(page.locator("dialog>div>h2")).to_contain_text("v4")
+            assert read("article/"+str(aid))["assets"][2]["id"]==data["assets"][1]["id"]
         click("preview")
         expect(page.locator(".phone")).to_contain_text("浏览器保存")
         click("close")
+    click("go:10")
+    page.fill("#query","编辑检查")
+    click("search")
+    expect(page.locator("main .artthumb")).to_have_count(2)
+    click("go:13")
+    page.fill("#styleName","标题偏好")
+    page.fill("#styleText","如何读懂模型？")
+    click("style")
+    expect(page.locator("main")).to_contain_text("问句数")
     page.set_viewport_size({"width":390,"height":844})
     for i in range(14):
         page.locator("#hamb").click()
@@ -145,6 +165,16 @@ def test_live(b):
             page.wait_for_timeout(400)
             page.screenshot(path=ART/"mobile.png")
     assert not read()["publish_records"] and not read()["distribution_jobs"]
+    page.locator("#hamb").click()
+    click("go:8")
+    page.locator(f'main [data-do="edit:{aid}"]').first.click()
+    click("decide:核验")
+    expect(page.locator("dialog .tag").filter(has_text="已核验").first).to_be_visible()
+    click("decide:通过")
+    expect(page.locator("dialog")).to_contain_text("一键分发准备")
+    click("decide:准备")
+    expect(page.locator("dialog")).to_contain_text("待手动发布")
+    assert len(read()["distribution_jobs"])==1 and not read()["publish_records"]
     assert not errors,errors
     ctx.close()
     return aid
