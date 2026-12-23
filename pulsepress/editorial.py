@@ -1,6 +1,7 @@
 """Evidence, selection, local explainers and independent rule review."""
 
 import db as d
+import draft_history as history
 import evidence
 import scoring
 import verification
@@ -48,7 +49,8 @@ def compose(e, k, n, platform):
     return writing.compose(e, k, n, platform)
 
 
-def save(c, aid, **changes):
+def save(c, aid, *, purpose="修改文字", source_rev=None, watermark=None, **changes):
+    history.available(c, aid)
     old = d.one(c, d.articles, id=aid)
     if d.one(c, d.published, article=aid):
         raise ValueError("已发布内容只读")
@@ -66,6 +68,17 @@ def save(c, aid, **changes):
     )
     snapshot = d.one(c, d.articles, id=aid)
     d.add(c, d.versions, article=aid, rev=rev, snapshot=snapshot)
+    history.capture(c, snapshot, purpose, source_rev, watermark)
+    c.execute(
+        d.distribution.update()
+        .where(
+            d.distribution.c.article == aid,
+            d.distribution.c.status == "待手动发布",
+            d.distribution.c.channel == "手动",
+            d.distribution.c.rev < rev,
+        )
+        .values(status="已被新版替代", updated=d.now())
+    )
     d.put(c, d.drafts, dict(article=aid), rev=rev, status="待审核", updated=d.now())
     return rev
 
@@ -94,7 +107,7 @@ def write(tid, platform):
     fields, record = production.generate(tid, e, k, note, platform, compose(e, k, note, platform))
     with d.engine.begin() as c:
         aid = d.add(c, d.articles, topic=tid, platform=platform, rev=0)
-        rev = save(c, aid, **fields)
+        rev = save(c, aid, purpose="生成初稿", **fields)
         d.add(c, d.origins, article=aid, rev=rev, **record)
         d.edit(c, d.topics, tid, stage="已创作")
         return aid

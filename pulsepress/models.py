@@ -12,6 +12,7 @@ import httpx
 from PIL import Image
 
 import db as d
+import draft_history as history
 import providers
 from correlate import digest
 from webread import TLS
@@ -198,16 +199,20 @@ def call(role, text, limit=0, instruction="", *, expected=None, trace=None, oper
         return None
 
 
-def background(vid):
+def background(vid, rev):
     with d.engine.connect() as c:
         v = d.one(c, d.assets, id=vid)
         if not v or v["kind"] != "封面":
             raise ValueError("仅支持封面插画")
         a = d.one(c, d.articles, id=v["article"])
+        if a["rev"] != rev:
+            raise history.Conflict("稿件已修改，请重新打开")
         if a["state"] != "待审核":
             raise ValueError("请先退回待审核状态")
     data = call(
-        "IMAGE", "浅蓝绿背景，中央留白的极简科技扁平插画，不要任何文字或标志，主题：" + v["content"][:80]
+        "IMAGE",
+        "浅蓝绿背景，中央留白的极简科技扁平插画，不要任何文字或标志，主题：" + v["content"][:80],
+        operation=f"illustration/{vid}/{rev}",
     )
     if not data or len(data) > 12_000_000:
         raise ValueError("模型未启用、预算不足或响应异常，保留原图")
@@ -216,16 +221,27 @@ def background(vid):
         with Image.open(io.BytesIO(data), formats=["PNG", "JPEG"]) as img:
             if max(img.size) > 4096:
                 raise ValueError("尺寸过大")
-            img.convert("RGB").resize((512, 512)).save(path)
+            converted = io.BytesIO()
+            img.convert("RGB").resize((512, 512)).save(converted, "PNG")
     except Exception as e:
         raise ValueError("无法解析模型图片，保留原图") from e
     import editorial
 
-    with d.engine.begin() as c:
-        if d.one(c, d.articles, id=a["id"])["rev"] != a["rev"]:
-            raise ValueError("稿件版本已改变")
-        d.put(c, d.backgrounds, dict(asset=vid), filename=path.name)
-        editorial.save(c, a["id"])
+    created = False
+    try:
+        with d.engine.begin() as c:
+            current = history.acquire(c, a["id"], rev)
+            if current["state"] != "待审核":
+                raise history.Conflict("稿件确认状态已改变")
+            with path.open("xb") as out:
+                created = True
+                out.write(converted.getbuffer())
+            d.put(c, d.backgrounds, dict(asset=vid), filename=path.name)
+            editorial.save(c, a["id"], purpose="生成插画")
+    except Exception:
+        if created:
+            path.unlink(missing_ok=True)
+        raise
 
 
 def similar(query):

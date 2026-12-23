@@ -295,6 +295,12 @@ def start():
     stop.clear()
     with d.engine.begin() as c:
         c.execute(d.runs.update().where(d.runs.c.status == active[1]).values(status=active[0]))
+        # A crash during an external write is ambiguous. Never repeat the send on restart.
+        c.execute(
+            d.distribution.update()
+            .where(d.distribution.c.channel == "微信草稿", d.distribution.c.status == "上传中")
+            .values(status="结果待核实", error="上传期间服务中断，请先到官方后台核对", updated=d.now())
+        )
     scheduler.add_job(tick, "interval", seconds=20, next_run_time=datetime.now(d.TZ), coalesce=True)
     scheduler.start()
     worker = Thread(target=loop, daemon=True)

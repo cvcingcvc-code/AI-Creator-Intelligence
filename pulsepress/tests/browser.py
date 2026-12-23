@@ -299,7 +299,7 @@ def test_live(b):
             assert "浏览器保存" in clipboard_html and "data:image/png" in clipboard_html
         for fmt in ("zip", "html"):
             with page.expect_download() as download:
-                page.locator(f'dialog a[href$="/{fmt}"]').click()
+                page.locator(f'dialog a[href*="/{fmt}?rev="]').click()
             path = download.value.path()
             if fmt == "zip":
                 with zipfile.ZipFile(path) as pack:

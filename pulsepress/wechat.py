@@ -8,6 +8,7 @@ from time import monotonic
 import httpx
 
 import db as d
+import draft_history as history
 import verification
 from collector import TLS
 from exports import html
@@ -92,15 +93,19 @@ def submit(aid, rev):
                 or a["fact_check"] != "已核验"
             ):
                 raise ValueError("仅可提交当前已确认的微信稿")
+            a = history.acquire(c, aid, rev)
+            if a["state"] != "已确认" or a["fact_check"] != "已核验":
+                raise ValueError("稿件确认状态已改变")
             verification.require_resolved(c, a)
             if d.one(c, d.distribution, article=aid, channel="微信草稿"):
                 raise ValueError("已有提交记录，请到官方后台核对，禁止重复发送")
-            images = d.rows(c, d.assets, d.assets.c.article == aid, d.assets.c.position)
+            view = history.book(c, a)
+            images = view["assets"]
             if not images or images[0]["kind"] != "封面":
                 raise ValueError("请先生成封面")
             if len(a["title"]) > 64:
                 raise ValueError("请将标题缩短至 64 字以内")
-            watermark = d.config(c)["watermark"]
+            watermark = view["watermark"]
             jid = d.add(
                 c, d.distribution, article=aid, channel="微信草稿", rev=rev, status="上传中", updated=d.now()
             )

@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from markdown_it import MarkdownIt
 
-import db as d
+import draft_history as history
 import visuals
 from webread import public_url
 from writing import production
@@ -31,14 +31,15 @@ def html(c, a, images=False, urls=None):
         label = escape(v.get("title") or v["url"])
         refs += f'<p style="font-size:14px;margin:8px 0"><a href="{target}" style="color:#146e79">{escape(v["name"])} · {label}</a></p>'
     if images:
-        for v in d.rows(c, d.assets, d.assets.c.article == a["id"], d.assets.c.position):
+        view = history.book(c, a)
+        for v in view["assets"]:
             if v["kind"] == "封面":
                 continue
             src = (
                 urls[v["id"]]
                 if urls
                 else "data:image/png;base64,"
-                + base64.b64encode(visuals.render(v, a["platform"], d.config(c)["watermark"])).decode()
+                + base64.b64encode(visuals.render(v, a["platform"], view["watermark"])).decode()
             )
             image = f'<img src="{escape(src)}" alt="{escape(v["heading"])}" style="max-width:100%">'
             caption = escape(v["heading"])
@@ -71,10 +72,11 @@ def html(c, a, images=False, urls=None):
 def pack(c, a):
     out = BytesIO()
     with ZipFile(out, "w", ZIP_DEFLATED) as z:
-        for v in d.rows(c, d.assets, d.assets.c.article == a["id"], d.assets.c.position):
+        view = history.book(c, a)
+        for v in view["assets"]:
             z.writestr(
                 f"{v['position'] + 1:02}-{v['kind']}.png",
-                visuals.render(v, a["platform"], d.config(c)["watermark"]),
+                visuals.render(v, a["platform"], view["watermark"]),
             )
         z.writestr("article.html", '<meta charset="UTF-8">' + html(c, a, True))
         z.writestr("文案.txt", "\n\n".join(a[key] for key in ["title", "body", "tags", "comment"]))

@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, model_validator
 
 import collector
 import db as d
+import draft_history as history
 import editorial as ed
 import evidence
 import exports
@@ -89,6 +90,11 @@ async def protect(request: Request, call_next):
         }
     )
     return response
+
+
+@app.exception_handler(history.Conflict)
+async def conflict(request, err):
+    return JSONResponse({"detail": str(err)}, 409)
 
 
 @app.exception_handler(ValueError)
@@ -302,10 +308,12 @@ class Draft(BaseModel):
 def article(aid: int):
     with d.engine.connect() as c:
         a = require(c, d.articles, aid)
+        view = history.book(c, a)
         return dict(
             article=a,
-            assets=d.rows(c, d.assets, d.assets.c.article == aid, d.assets.c.position),
-            versions=d.rows(c, d.versions, d.versions.c.article == aid, d.versions.c.rev.desc(), 50),
+            assets=[history.public(v) for v in view["assets"]],
+            watermark=view["watermark"],
+            versions=history.versions(c, aid),
             html=exports.html(c, a),
             note=production.sources(c, a),
             facts=verification.report(c, a),
@@ -317,15 +325,7 @@ def article(aid: int):
 def update(aid: int, p: Draft):
     with d.engine.begin() as c:
         require(c, d.articles, aid)
-        if (
-            c.execute(
-                d.articles.update()
-                .where(d.articles.c.id == aid, d.articles.c.rev == p.rev)
-                .values(updated=d.now())
-            ).rowcount
-            != 1
-        ):
-            raise HTTPException(409, "版本冲突，请重新打开草稿")
+        history.acquire(c, aid, p.rev)
         rev = ed.save(c, aid, **p.model_dump(exclude={"rev"}, exclude_none=True))
         return {"rev": rev}
 
@@ -336,8 +336,8 @@ def preview(aid: int, p: Draft):
         a = require(c, d.articles, aid)
         if a["rev"] != p.rev:
             raise HTTPException(409, "稿件版本已变化，请先保留本地输入再重新打开")
-        assets = d.rows(c, d.assets, d.assets.c.article == aid, d.assets.c.position)
-        urls = {v["id"]: f"/api/image/{v['id']}.png" for v in assets}
+        assets = history.book(c, a)["assets"]
+        urls = {v["id"]: f"/api/article/{aid}/versions/{a['rev']}/image/{v['id']}.png" for v in assets}
         draft = a | p.model_dump(exclude_none=True, exclude={"rev"})
         return {"html": exports.html(c, draft, a["platform"] == "微信", urls), "saved": draft == a}
 
@@ -354,53 +354,164 @@ def export(aid: int, fmt: Literal["zip", "html"], rev: int | None = None):
         return HTMLResponse('<meta charset="utf-8">' + exports.html(c, a, True), headers=headers)
 
 
-@app.get("/api/image/{vid}.{fmt}")
-def image(vid: int, fmt: Literal["png", "svg"]):
+class Restore(BaseModel, extra="forbid"):
+    rev: int = Field(ge=1)
+    target: int = Field(ge=1)
+    mode: Literal["图文", "文字", "配图"]
+
+
+@app.get("/api/article/{aid}/versions")
+def older(aid: int, before: int):
     with d.engine.connect() as c:
-        v = require(c, d.assets, vid)
-        a = require(c, d.articles, v["article"])
-        return Response(
-            visuals.render(v, a["platform"], d.config(c)["watermark"], fmt),
-            media_type="image/png" if fmt == "png" else "image/svg+xml",
+        require(c, d.articles, aid)
+        return history.versions(c, aid, before)
+
+
+@app.get("/api/article/{aid}/versions/{rev}")
+def compare(aid: int, rev: int):
+    with d.engine.connect() as c:
+        return history.compare(c, require(c, d.articles, aid), rev)
+
+
+@app.post("/api/article/{aid}/restore")
+def restore(aid: int, data: Restore):
+    with d.engine.begin() as c:
+        rev = history.restore(c, aid, data.rev, data.target, data.mode)
+        return {"message": f"已恢复为 v{rev}，请重新审核", "rev": rev}
+
+
+class Mark(BaseModel, extra="forbid"):
+    rev: int = Field(ge=1)
+    watermark: str = Field(max_length=30, pattern=r"^[^\x00-\x1f\x7f]*$")
+
+
+@app.post("/api/article/{aid}/watermark")
+def mark_watermark(aid: int, data: Mark):
+    with d.engine.begin() as c:
+        a = history.acquire(c, aid, data.rev)
+        current = history.book(c, a)
+        if not current["assets"]:
+            raise ValueError("请先生成配图")
+        if current["watermark"] == data.watermark:
+            return {"message": "本稿水印没有变化", "rev": data.rev}
+        rev = ed.save(c, aid, purpose="修改水印", watermark=data.watermark)
+        return {"message": "已更新本稿的全部图片", "rev": rev}
+
+
+def picture(v, platform, watermark, fmt):
+    return Response(
+        visuals.render(v, platform, watermark, fmt),
+        media_type="image/png" if fmt == "png" else "image/svg+xml",
+    )
+
+
+@app.get("/api/article/{aid}/versions/{rev}/image/{vid}.{fmt}")
+def historic_image(aid: int, rev: int, vid: int, fmt: Literal["png", "svg"]):
+    with d.engine.connect() as c:
+        return picture(*history.image(c, aid, rev, vid), fmt)
+
+
+def lookup_asset(c, vid, rev=None, *, editing=False):
+    aid = require(c, d.assets, vid)["article"]
+    a = history.acquire(c, aid, rev) if editing else require(c, d.articles, aid)
+    if rev is not None and rev != a["rev"]:
+        raise history.Conflict("图片版本已变化，请重新打开")
+    view = history.book(c, a)
+    image = next((v for v in view["assets"] if v["id"] == vid), None)
+    if not image:
+        raise ValueError("稿件版本中缺少这张图")
+    return a, view, image
+
+
+@app.get("/api/image/{vid}.{fmt}")
+def image(vid: int, fmt: Literal["png", "svg"], rev: int | None = None):
+    with d.engine.connect() as c:
+        a, view, v = lookup_asset(c, vid, rev)
+        return picture(v, a["platform"], view["watermark"], fmt)
+
+
+@app.get("/api/image/{vid}")
+def get_asset(vid: int):
+    with d.engine.connect() as c:
+        a, view, v = lookup_asset(c, vid)
+        return dict(
+            asset=history.public(v),
+            platform=a["platform"],
+            rev=a["rev"],
+            state=a["state"],
+            watermark=view["watermark"],
+            title=a["title"],
         )
 
 
-class Visual(BaseModel):
+class Visual(BaseModel, extra="forbid"):
+    rev: int = Field(ge=1)
     heading: str = Field(min_length=1, max_length=100)
     content: str = Field(min_length=1, max_length=350)
     accent: str = Field(pattern="^#[0-9a-fA-F]{6}$")
     template: Literal["知识", "流程", "封面", "架构", "时间线", "对比"]
+    remove_artwork: bool = False
+
+    def apply(self, v):
+        if any(
+            not value.strip() or re.search(r"[\x00-\x09\x0b-\x1f\x7f]", value)
+            for value in (self.heading, self.content)
+        ):
+            raise ValueError("图片文字不能为空或包含无效字符")
+        parts = {"流程": 3, "时间线": 3, "架构": 3, "对比": 2}.get(self.template)
+        if parts and (
+            len(self.content.split("|")) != parts or not all(s.strip() for s in self.content.split("|"))
+        ):
+            raise ValueError(f"请用 | 分隔 {parts} 项内容")
+        if (v["kind"] == "封面") != (self.template == "封面"):
+            raise ValueError("请保留封面类型")
+        change = self.model_dump(exclude={"rev", "remove_artwork"})
+        layer = {"_background": None} if self.remove_artwork else {}
+        return v | change | layer, change
+
+
+@app.post("/api/image/{vid}/preview")
+def image_preview(vid: int, data: Visual):
+    with d.engine.connect() as c:
+        a, view, v = lookup_asset(c, vid, data.rev)
+        proposed, _ = data.apply(v)
+        return picture(proposed, a["platform"], view["watermark"], "png")
 
 
 @app.post("/api/image/{vid}")
 def update_image(vid: int, data: Visual):
     with d.engine.begin() as c:
-        v = require(c, d.assets, vid)
-        a = require(c, d.articles, v["article"])
-        parts = {"流程": 3, "时间线": 3, "架构": 3, "对比": 2}.get(data.template)
-        if parts and (
-            len(data.content.split("|")) != parts or not all(s.strip() for s in data.content.split("|"))
-        ):
-            raise ValueError(f"请用 | 分隔 {parts} 项内容")
-        if (v["kind"] == "封面") != (data.template == "封面"):
-            raise ValueError("请保留封面类型")
-        visuals.render(v | data.model_dump(), a["platform"], d.config(c)["watermark"])
-        d.edit(c, d.assets, vid, **data.model_dump(), updated=d.now())
-        ed.save(c, a["id"])
-        return {"message": "配图已更新"}
+        a, view, v = lookup_asset(c, vid, data.rev, editing=True)
+        proposed, change = data.apply(v)
+        if v == proposed:
+            return {"message": "图片没有变化", "rev": a["rev"]}
+        visuals.render(proposed, a["platform"], view["watermark"], "svg")
+        d.edit(c, d.assets, vid, **change, updated=d.now())
+        if data.remove_artwork and v.get("_background"):
+            d.put(c, d.backgrounds, dict(asset=vid), filename=None)
+        rev = ed.save(c, a["id"], purpose="修改" + v["kind"])
+        return {"message": "配图已更新", "rev": rev}
+
+
+class CardOrder(BaseModel, extra="forbid"):
+    rev: int = Field(ge=1)
+    ids: list[int] = Field(min_length=2, max_length=8)
 
 
 @app.post("/api/order/{aid}")
-def reorder(aid: int, ids: list[int]):
+def reorder(aid: int, data: CardOrder):
     with d.engine.begin() as c:
-        a = require(c, d.articles, aid)
-        vs = d.rows(c, d.assets, d.assets.c.article == aid)
-        if a["platform"] != "小红书" or sorted(ids) != sorted(v["id"] for v in vs):
+        a = history.acquire(c, aid, data.rev)
+        current = history.book(c, a)
+        ids = [v["id"] for v in current["assets"]]
+        if a["platform"] != "小红书" or sorted(data.ids) != sorted(ids):
             raise ValueError("卡片不匹配")
-        for i, vid in enumerate(ids):
-            d.edit(c, d.assets, vid, position=i)
-        ed.save(c, aid)
-        return {"message": "顺序已保存"}
+        if ids == data.ids:
+            return {"message": "图片顺序没有变化", "rev": a["rev"]}
+        for i, vid in enumerate(data.ids):
+            d.edit(c, d.assets, vid, position=i, updated=d.now())
+        rev = ed.save(c, aid, purpose="调整卡片顺序")
+        return {"message": "顺序已保存", "rev": rev}
 
 
 class FactDecision(BaseModel, extra="forbid"):
@@ -456,6 +567,8 @@ def decide(aid: int, data: Decision):
             != 1
         ):
             raise HTTPException(409, "状态已改变，请刷新")
+        history.available(c, aid)
+        a = require(c, d.articles, aid)
         if action == "核验":
             if state != "待审核":
                 raise ValueError("请先退回待审核状态")
@@ -569,7 +682,7 @@ class Config(BaseModel):
     minimum: int = Field(ge=0, le=100)
     language: Literal["全部", "中文", "外文"]
     region: Literal["全球", "国内", "海外"]
-    watermark: str = Field(max_length=30)
+    watermark: str = Field(max_length=30, pattern=r"^[^\x00-\x1f\x7f]*$")
     prompt: str = Field(max_length=2000)
     writing_mode: Literal["自动", "开头润色", "全文改写", "本地专题"] = "自动"
     tokens: int = Field(ge=0, le=1000000)
@@ -730,8 +843,8 @@ def semantic(p: dict[str, str]):
 
 
 @app.post("/api/background/{vid}")
-def background(vid: int):
-    models.background(vid)
+def background(vid: int, rev: int):
+    models.background(vid, rev)
     return {"message": "已叠加插画"}
 
 

@@ -209,3 +209,8 @@ fact_log = table(
     "article:@articles rev:i claim location label excerpt outcome reason link extra:j",
 )
 sa.Index("ix_fact_decisions_revision", fact_log.c.article, fact_log.c.rev, fact_log.c.id)
+
+# Visual parameters and optional local artwork references, never embedded binary files.
+editions = table(
+    "visual_versions", "article:@articles rev:i purpose source_rev:i watermark assets:j", "article rev"
+)

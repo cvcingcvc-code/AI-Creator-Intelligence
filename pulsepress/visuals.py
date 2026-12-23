@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 import db as d
+import draft_history as history
 import writing
 from writing import production
 
@@ -31,6 +32,11 @@ def font(size, bold=False):
 def generate(aid):
     with d.engine.begin() as c:
         a = d.one(c, d.articles, id=aid)
+        if d.one(c, d.assets, article=aid):
+            return "已保留现有配图"
+        if a["state"] != "待审核" or a["fact_check"] == "已核验":
+            raise ValueError("请先保存新版本再生成配图")
+        a = history.acquire(c, aid, a["rev"])
         if d.one(c, d.assets, article=aid):
             return "已保留现有配图"
         k = d.one(c, d.cards, topic=a["topic"])
@@ -66,6 +72,7 @@ def generate(aid):
                 accent="#137d84",
                 updated=d.now(),
             )
+        history.attach_initial(c, a)
     return f"#{aid} 生成 {len(items)} 张"
 
 
@@ -125,10 +132,13 @@ def render(v, platform, watermark, fmt="png"):
         )
         block(68, 422 if wx else 692, v["content"], 39, 755 if wx else 944, 95 if wx else 165, True, accent)
         x, y = (915, 113) if wx else (336, 880)
-        with d.engine.connect() as c:
-            b = d.one(c, d.backgrounds, asset=v["id"])
-        if b and (d.DATA / b["filename"]).is_file():
-            source = d.DATA / b["filename"]
+        if "_background" in v:
+            source = history.background_file(v["_background"])
+        else:
+            with d.engine.connect() as c:
+                b = d.one(c, d.backgrounds, asset=v["id"])
+                source = history.background_file(b.get("filename")) if b else None
+        if source:
             with Image.open(source, formats=["PNG"]) as layer:
                 img.paste(layer.resize((345, 345)), (x, y))
             encoded = base64.b64encode(source.read_bytes()).decode()

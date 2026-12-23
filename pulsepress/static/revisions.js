@@ -219,7 +219,8 @@ async function mobilePreview() {
   previewScroll = modal.scrollTop;
   sheet.hidden = true;
   const images = editing.assets.map(
-    (v, i) => `<img class="thumb" alt="${esc(v.heading)}" src="/api/image/${v.id}.png">`,
+    (v, i) =>
+      `<img class="thumb" alt="${esc(v.heading)}" src="/api/article/${a.id}/versions/${a.rev}/image/${v.id}.png">`,
   );
   const wx = a.platform === "微信";
   temp.innerHTML = `<div class="previewTop actions">${btn("返回编辑", "backPreview")}${tag(data.saved ? "已保存 · v" + a.rev : "预览未保存的修改", data.saved ? "blue" : "orange")}</div>
@@ -256,7 +257,7 @@ async function copyLayout(a) {
   toast("已复制图文排版，请在公众号后台核对图片是否保留");
 }
 window.addEventListener("beforeunload", (e) => {
-  if (modal.open && (dirty() || factFormOpen() || proposalChanged())) {
+  if (modal.open && editorPending()) {
     e.preventDefault();
     e.returnValue = "";
   }

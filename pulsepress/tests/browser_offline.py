@@ -49,6 +49,43 @@ def example(b):
             "async()=>{const items=await navigator.clipboard.read();return (await items[0].getType('text/html')).text()}"
         )
         assert "data:image/png" in html and "合成测试" in html
+        before = page.request.get(URL + "/api/image/1.png").body()
+        click("image:1")
+        page.fill("#heading", "这个窗口能记住几件事？")
+        click("imagePreview")
+        expect(page.locator("#imageStatus")).to_contain_text("尚未保存")
+        assert page.locator("#imagePreview").get_attribute("src").startswith("data:image/png")
+        assert read("article/1")["article"]["rev"] == 2
+        page.screenshot(path=ART / "picture-edit.png")
+        click("redraw")
+        expect(page.locator("dialog>div>h2")).to_contain_text("v3")
+        assert before != page.request.get(URL + "/api/image/1.png").body()
+        page.fill("#title", "保留我的输入")
+        click("compare:1")
+        expect(page.locator("#compareView")).to_contain_text("未保存的输入")
+        expect(page.locator('[data-do="restore:1:图文"]')).to_have_count(0)
+        page.keyboard.press("Escape")
+        expect(page.locator("#title")).to_have_value("保留我的输入")
+        page.fill("#title", read("article/1")["article"]["title"])
+        click("compare:1")
+        expect(page.locator("#compareView .paragraphDiff").first).to_be_visible()
+        expect(page.locator("#compareView")).to_contain_text("图上标题")
+        expect(page.locator("#compareView img")).to_have_count(2)
+        page.screenshot(path=ART / "picture-diff.png")
+        click("restore:1:图文")
+        expect(page.locator("dialog>div>h2")).to_contain_text("v4")
+        expect(page.locator("#title")).to_have_value(data["article"]["title"])
+        assert before == page.request.get(URL + "/api/image/1.png").body()
+        page.locator(".draftMark summary").click()
+        page.fill("#articleMark", "合成水印")
+        click("saveMark")
+        expect(page.locator("dialog>div>h2")).to_contain_text("v5")
+        assert read("article/1")["watermark"] == "合成水印"
+        click("compare:4")
+        expect(page.locator("#compareView")).to_contain_text("已变化")
+        click("restore:4:配图")
+        expect(page.locator("dialog>div>h2")).to_contain_text("v6")
+        assert before == page.request.get(URL + "/api/image/1.png").body()
         click("close")
         page.set_viewport_size({"width": 390, "height": 844})
         page.locator("#hamb").click()
@@ -64,10 +101,20 @@ def example(b):
         expect(page.locator(".slideStrip img")).to_have_count(7)
         page.keyboard.press("Escape")
         expect(page.locator("#livePreview")).to_have_count(0)
+        click("move:4:1")
+        expect(page.locator("dialog>div>h2")).to_contain_text("v2")
+        assert read("article/2")["assets"][2]["id"] == 4
+        click("compare:1")
+        expect(page.locator("#compareView")).to_contain_text("顺序")
+        assert page.locator("dialog").evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
+        page.screenshot(path=ART / "mobile-gallery.png")
+        click("restore:1:配图")
+        expect(page.locator("dialog>div>h2")).to_contain_text("v3")
+        assert read("article/2")["assets"][1]["id"] == 4
         assert not read()["publish_records"] and not read()["distribution_jobs"]
         assert not errors, errors
         print(
-            "PASS · synthetic only, offline UI, unsaved preview, diff, undo, clipboard HTML with PNG, mobile"
+            "PASS · synthetic only, offline UI, unsaved preview, diff, undo, clipboard HTML with PNG, gallery preview/compare/restore, watermark, mobile sort"
         )
     except Exception:
         print("errors", errors)

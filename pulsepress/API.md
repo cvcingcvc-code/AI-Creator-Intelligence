@@ -20,8 +20,15 @@
 | POST /api/decision/{aid} | rev、action、可选 text。操作为审核、核验、通过、退回、准备、已发布。退回要原因，已发布要真实平台链接。 |
 | GET /api/export/{aid}/{fmt} | html 或 zip，取已保存版本 |
 | GET /api/image/{vid}.{fmt} | png 或 svg，按需渲染 |
-| POST /api/image/{vid}、/api/order/{aid} | 单张 heading、content、accent、template；排序提交同稿全部图片 id 数组 |
-| POST /api/background/{vid}、/api/rewrite | 可选插画、选段改写。后者传 body |
+| GET /api/image/{vid} | 图片参数及当前稿件版本，不返回本机文件名 |
+| POST /api/image/{vid}/preview、/api/image/{vid} | 均需 rev、heading、content、accent、template，可选 remove_artwork。预览返回 PNG，不保存 |
+| POST /api/order/{aid} | rev 与 ids 数组，包含本篇小红书全部图片的 id |
+| POST /api/article/{aid}/watermark | rev 与 watermark，本稿最多 30 字，空串移除 |
+| GET /api/article/{aid}/versions?before=... | 取早于指定版本的最多 50 条，倒序 |
+| GET /api/article/{aid}/versions/{target} | 当前版本相对指定旧版的文字、图片差异及允许的恢复方式 |
+| GET /api/article/{aid}/versions/{target}/image/{vid}.{fmt} | 按旧版参数生成 png 或 svg |
+| POST /api/article/{aid}/restore | 当前 rev、旧版 target 与 mode，取图文、文字或配图。创建新版本并重新审核 |
+| POST /api/background/{vid}?rev=...、/api/rewrite | 可选封面插画、选段改写。后者传 body 等字段，见下文 |
 | GET /api/search?q=...、POST /api/semantic | 全文搜索或语义检索，后者传 q |
 | POST /api/config | 提交 /api/state 的完整 config 对象，评分项合计必须为 100 |
 | POST /api/source/{sid}、/api/entry | 启停来源；新增 kind、word、value，重复关键词会移除 |

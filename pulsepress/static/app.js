@@ -97,7 +97,7 @@ let S,
   matches,
   localDraft;
 if (localStorage.getItem("theme") === "dark") document.body.classList.add("dark");
-async function api(path, data) {
+async function api(path, data, binary = false) {
   const r = await fetch(
     "/api/" + path,
     data === undefined
@@ -109,7 +109,8 @@ async function api(path, data) {
         },
   );
   if (r.status === 403) throw Error("没有修改权限，请使用管理员账号");
-  const json = await r.json();
+  if (binary && r.ok) return r.blob();
+  const json = await r.json().catch(() => ({ detail: "接口暂不可用，请重试" }));
   if (!r.ok) throw Error(typeof json.detail === "string" ? json.detail : json.detail?.[0]?.msg || "操作失败");
   return json;
 }
@@ -199,11 +200,6 @@ function trend() {
 function toolsRow() {
   return `<div class="actions"><input id="query" class="grow" placeholder="搜索历史标题、正文…" value="${esc(filter)}">${btn("语义检索", "semantic")}${btn("搜索", "search", "", "search")}</div>`;
 }
-function gallery(list) {
-  return list.length
-    ? `<div class="gallery">${list.map((v) => `<div class="tile" draggable="true" data-asset="${v.id}"><img loading="lazy" src="/api/image/${v.id}.png" alt="${esc(v.heading)}"><div class="actions">${btn(v.position + 1 + " · " + v.kind, "image:" + v.id, "link")}<a href="/api/image/${v.id}.png" download="PulsePress-${v.id}.png">PNG</a><a href="/api/image/${v.id}.svg" download="PulsePress-${v.id}.svg">SVG</a></div></div>`).join("")}</div>`
-    : blank("请先生成配图");
-}
 function jobsPanel() {
   return panel(
     "执行记录",
@@ -221,7 +217,7 @@ function settings() {
   return `<div class="cols">${panel(
     "工作流设置",
     `<div class="form">
- <div class="actions">${select("mode", ["半自动", "手动", "持续"], c.mode)}${select("language", ["全部", "中文", "外文"], c.language)}${select("region", ["全球", "国内", "海外"], c.region)}</div>${field("采集间隔（分钟）", "interval", c.interval, "number")}${field("最低分", "minimum", c.minimum, "number")}<div class="cols">${c.times.map((t, i) => field(daily[i] + " · 北京时间", "time" + i, t, "time")).join("")}</div>${field("候选 / 研究 / 创作 / 公众号 / 小红书（逗号分隔）", "limits", c.limits.join(","))}${field("图片水印", "watermark", c.watermark)}${field("评分权重 · " + labels.join(" / "), "weights", c.weights.join(","))}${btn("保存所有设置", "config", "primary")}</div>`,
+ <div class="actions">${select("mode", ["半自动", "手动", "持续"], c.mode)}${select("language", ["全部", "中文", "外文"], c.language)}${select("region", ["全球", "国内", "海外"], c.region)}</div>${field("采集间隔（分钟）", "interval", c.interval, "number")}${field("最低分", "minimum", c.minimum, "number")}<div class="cols">${c.times.map((t, i) => field(daily[i] + " · 北京时间", "time" + i, t, "time")).join("")}</div>${field("候选 / 研究 / 创作 / 公众号 / 小红书（逗号分隔）", "limits", c.limits.join(","))}${field("新稿默认水印", "watermark", c.watermark)}${field("评分权重 · " + labels.join(" / "), "weights", c.weights.join(","))}${btn("保存所有设置", "config", "primary")}</div>`,
   )}
  <div><div id="modelSection">${modelSection()}</div>${panel(
    "预算与写作偏好",
@@ -434,8 +430,8 @@ async function topic(id) {
         : sub("尚未研究")),
   );
 }
-const downloads = (aid) =>
-  `<a class="btn" href="/api/export/${aid}/html" download>导出 HTML</a><a class="btn" href="/api/export/${aid}/zip" download>下载图文 ZIP</a>`;
+const downloads = (aid, rev) =>
+  `<a class="btn" href="/api/export/${aid}/html?rev=${rev}" download>导出 HTML</a><a class="btn" href="/api/export/${aid}/zip?rev=${rev}" download>下载图文 ZIP</a>`;
 const copyBtns = (a) =>
   btn("复制标题", "copy:title", "link", "copy") +
   btn("复制正文", "copy:body", "link", "copy") +
@@ -473,14 +469,10 @@ async function editor(id) {
  ${field("Markdown 正文", "body", a.body, "area")}
  <div id="rewriteSlot"></div>
  <div class="cols">${field("标签", "tags", a.tags)}${field("首评建议", "comment", a.comment)}</div>
- <div class="actions">${locked ? "" : btn("保存到草稿箱", "save", "primary")}${btn("手机预览", "preview")}${downloads(id)}</div>
+ <div class="actions">${locked ? "" : btn("保存到草稿箱", "save", "primary")}${btn("手机预览", "preview")}${downloads(id, a.rev)}</div>
  <div class="actions">${copyBtns(a)}</div>${sub("手机预览会显示当前输入。下载、复制公众号排版与审核使用已保存版本，保存修改后需要重新核验。")}</div>`,
     ) +
-      panel(
-        "图文素材",
-        sub(wx ? "点击图片下方名称修改文字和配色。" : "拖动卡片调整顺序，点击名称编辑。") +
-          gallery(editing.assets),
-      ) +
+      panel("图文素材", picturePanel(editing)) +
       panel(
         "事实核对",
         refs + factRows(editing),
@@ -497,27 +489,10 @@ async function editor(id) {
             `<p>① 核对来源和配图　② 复制标题、正文和标签　③ 下载图片后在官方后台排版　④ 本人确认发布后回填链接</p><br>${link("打开官方后台", wx ? "https://mp.weixin.qq.com/" : "https://creator.xiaohongshu.com/")}`,
           )
         : "") +
-      panel(
-        "版本历史",
-        editing.versions
-          .map((v) =>
-            row(
-              "v" + v.rev + " · " + stamp(v.created) + " · " + esc(v.snapshot.title),
-              locked ? "" : btn("载入", "version:" + v.rev, "link"),
-            ),
-          )
-          .join(""),
-      ),
+      panel("版本历史", `<div id="versionList">${historyRows(editing)}</div>`),
   );
   initEditor();
   if (locked) $$("dialog input,dialog textarea").forEach((x) => (x.readOnly = true));
-}
-function imageEditor(v) {
-  activeVisual = v;
-  show(
-    "修改图片",
-    `<div class="cols"><img class="thumb" src="/api/image/${v.id}.png" alt="原图"><div class="form">${field("大标题", "heading", v.heading)}${field("内容 · 用 | 分隔，流程、时间线和架构各 3 项，对比 2 项", "content", v.content, "area")}${field("强调色", "accent", v.accent, "color")}${select("template", v.kind === "封面" ? ["封面"] : ["知识", "流程", "架构", "时间线", "对比"], v.template)}<div class="actions">${btn("保存并重新生成", "redraw", "primary")}${v.kind === "封面" && S.models.IMAGE ? btn("AI 插画", "aiimage") : ""}${btn("返回稿件", "edit:" + v.article)}</div></div></div>`,
-  );
 }
 function getFields(keys) {
   return Object.fromEntries(keys.map((k) => [k, $("#" + k).value]));
@@ -537,11 +512,13 @@ async function action(code) {
   const [key, x, y] = code.split(":"),
     a = editing?.article;
   if (
-    (dirty() || factFormOpen() || proposalChanged()) &&
+    editorPending() &&
     ["edit", "image", "version", "close"].includes(key) &&
     !confirm("离开会丢失未保存修改，继续吗？")
   )
     return;
+  if (markChanged() && ["decide", "wxsend", "save", "version", "factMark"].includes(key))
+    return toast("请先更新或重置本稿水印");
   if (["decide", "wxsend"].includes(key) && dirty()) return toast("请先保存内容，再核验、审核或确认当前版本");
   if (proposalChanged() && ["decide", "wxsend", "save", "factMark"].includes(key))
     return toast("请先采用或放弃手动调整的改写建议");
@@ -763,9 +740,36 @@ async function action(code) {
     case "backPreview":
       returnToEditor();
       break;
+    case "compare":
+      await compareVersion(+x);
+      break;
+    case "backCompare":
+      backCompare();
+      break;
+    case "restore":
+      await restoreVersion(+x, y);
+      break;
+    case "older":
+      await olderHistory();
+      break;
+    case "saveMark":
+      await saveMark();
+      break;
+    case "resetMark":
+      $("#articleMark").value = editing.watermark;
+      break;
+    case "imagePreview":
+      await previewPicture();
+      break;
+    case "move": {
+      const from = editing.assets.findIndex((v) => v.id === +x);
+      await moveCard(from, from + Number(y));
+      break;
+    }
     case "aiimage":
+      if (pictureChanged()) return toast("请先保存图片的修改");
       if (confirm("将使用已配置的图片模型与预算生成插画，继续？"))
-        await changed("background/" + activeVisual.id, {}, activeVisual.article);
+        await changed("background/" + activeVisual.id + "?rev=" + activeVisual.rev, {}, activeVisual.article);
       break;
     case "search":
       filter = $("#query").value;
@@ -836,14 +840,10 @@ async function action(code) {
       toast("已复制");
       break;
     case "image":
-      imageEditor(item("visual_assets", x));
+      await imageEditor(+x);
       break;
     case "redraw":
-      await changed(
-        "image/" + activeVisual.id,
-        getFields(["heading", "content", "accent", "template"]),
-        activeVisual.article,
-      );
+      await changed("image/" + activeVisual.id, imageData(), activeVisual.article);
       break;
     case "decide": {
       if (["核验", "通过", "准备"].includes(x) && editing.facts.pending) {
@@ -903,7 +903,7 @@ document.addEventListener("keydown", (e) => {
 });
 modal.addEventListener("cancel", (e) => {
   e.preventDefault();
-  action($("#livePreview") ? "backPreview" : "close");
+  action($("#livePreview") ? "backPreview" : $("#compareView") ? "backCompare" : "close");
 });
 modal.addEventListener("dragstart", (e) => {
   const id = e.target.closest("[data-asset]")?.dataset.asset;
@@ -916,16 +916,10 @@ modal.addEventListener("drop", async (e) => {
   const dest = e.target.closest("[data-asset]");
   if (!dest || editing?.article.platform !== "小红书") return;
   e.preventDefault();
-  if (dirty() || factFormOpen()) {
-    toast("请先保存正文或核对意见");
-    return;
-  }
-  const ids = editing.assets.map((v) => v.id),
-    from = ids.indexOf(+e.dataTransfer.getData("text/plain")),
+  const ids = editing.assets.map((v) => v.id);
+  const from = ids.indexOf(+e.dataTransfer.getData("text/plain")),
     to = ids.indexOf(+dest.dataset.asset);
-  if (from < 0 || to < 0 || from === to) return;
-  ids.splice(to, 0, ids.splice(from, 1)[0]);
-  await changed("order/" + editing.article.id, ids, editing.article.id).catch((e) => toast(e.message));
+  await moveCard(from, to).catch((e) => toast(e.message));
 });
 refresh().catch((e) => toast(e.message));
 
