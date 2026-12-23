@@ -57,3 +57,5 @@ catalog 中 ARTICLE_HOSTS 存放经核查的文章域名，SIBLING_FEEDS 是同�
 ### 实际时钟回归
 
 `python tests/browser_schedule.py` 在临时目录关闭订阅，从网页改备份和整理时间，等真实时钟，验证浏览器自动刷新、单个 ZIP 和重启不重复。约一到两分钟。离线 tests/test_scheduler.py 使用受控时钟测试错过的时段。恢复后在自动化任务里看原定时间和实际执行记录。切勿为测试更改系统时间或常驻库的设置。
+
+新增专题同时维护 writing/lessons、artwork/icons、retrieval_terms 以及 tests/local_embeddings 的分组检索问题。用 verify_writing.py --replay 8 先做临时库实采，再用模拟日期检查专题去重。不足时允许减少产量。

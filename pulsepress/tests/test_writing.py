@@ -82,3 +82,41 @@ class Materials(unittest.TestCase):
         result = quality.stats([{"body": line + "\n" + line}, {"body": line}])
         self.assertEqual(result["repeats"], 1)
         self.assertGreater(result["maximum_overlap"], 0.4)
+
+
+class AdditionalAngles(unittest.TestCase):
+    def test_distinct_scenarios_and_literal_anchors(self):
+        for key, anchor, concept, scenario in [
+            ("trace", "Agent tracing", "智能体调用链", "南门"),
+            ("paging", "Conversation paging", "会话状态换出", "硬盘"),
+            ("budget", "agent session budget", "智能体预算", "规格"),
+            ("reflection", "Self-Reflection", "模型自检", "报名"),
+            ("routing", "routing recipes", "模型路由", "海报"),
+            ("graph", "knowledge graph completion", "知识图谱", "画廊"),
+        ]:
+            ref = dict(
+                title="公开样例", name="离线样本", excerpt=f"article discusses {anchor}.", channel="机构声明"
+            )
+            signal = writing.select(ref)
+            self.assertEqual(
+                (signal.lesson.key, signal.lesson.concept, signal.anchor), (key, concept, anchor)
+            )
+            for p in ("微信", "小红书"):
+                draft = signal.lesson.write(ref, p, signal)
+                self.assertIn(scenario, draft["body"])
+                self.assertIn(writing.news(ref, signal, p == "小红书"), draft["body"])
+                self.assertFalse(quality.requirements(draft, p))
+            self.assertFalse(
+                writing.select(ref | dict(excerpt="Bug fixes and reliability improvements")).anchor
+            )
+
+    def test_multiple_choices_stay_attached_to_their_source(self):
+        ref = dict(
+            name="Sample", title="Model routing for agents", excerpt="Build an agent session budget warning"
+        )
+        a = writing.select(ref)
+        b = writing.select(ref, used={a.lesson.concept})
+        self.assertEqual((a.lesson.key, a.field), ("routing", "题名"))
+        self.assertEqual((b.lesson.key, b.field), ("budget", "摘要"))
+        self.assertEqual(writing.select(ref, b.lesson.concept), b)
+        self.assertFalse(writing.select(ref, "模型自检").anchor)

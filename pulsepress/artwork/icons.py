@@ -2,12 +2,12 @@
 
 MOTIFS = {
     "材料": {"context", "guide_study", "ocr", "tokens", "structure"},
-    "连接": {"mcp", "tools", "workflow", "experts", "roles"},
+    "连接": {"mcp", "tools", "workflow", "experts", "roles", "graph", "routing", "trace"},
     "声音": {"speech", "turns", "diarization"},
     "检索": {"retrieval", "index"},
-    "算力": {"local", "quantization", "serving", "adapter"},
-    "时间": {"reasoning", "limits"},
-    "检查": {"evaluation", "guide_claim", "permissions"},
+    "算力": {"local", "quantization", "serving", "adapter", "paging"},
+    "时间": {"reasoning", "limits", "budget"},
+    "检查": {"evaluation", "guide_claim", "permissions", "reflection"},
     "命令": {"shell"},
     "画面": {"vision"},
     "对话": set(),
