@@ -52,6 +52,10 @@ def example(b):
         before = page.request.get(URL + "/api/image/1.png").body()
         click("image:1")
         page.fill("#heading", "这个窗口能记住几件事？")
+        page.select_option("#artTheme", "晴空")
+        page.select_option("#artSymbol", "声音")
+        page.check("#syncColors")
+        expect(page.locator("#accent")).to_have_value("#285ab5")
         click("imagePreview")
         expect(page.locator("#imageStatus")).to_contain_text("尚未保存")
         assert page.locator("#imagePreview").get_attribute("src").startswith("data:image/png")
@@ -60,6 +64,8 @@ def example(b):
         click("redraw")
         expect(page.locator("dialog>div>h2")).to_contain_text("v3")
         assert before != page.request.get(URL + "/api/image/1.png").body()
+        assert all(v["theme"] == "晴空" for v in read("article/1")["assets"])
+        assert read("article/1")["assets"][0]["motif"] == "声音"
         page.fill("#title", "保留我的输入")
         click("compare:1")
         expect(page.locator("#compareView")).to_contain_text("未保存的输入")
@@ -111,6 +117,16 @@ def example(b):
         click("restore:1:配图")
         expect(page.locator("dialog>div>h2")).to_contain_text("v3")
         assert read("article/2")["assets"][1]["id"] == 4
+        click("image:3")
+        page.select_option("#artTheme", "深蓝")
+        click("imagePreview")
+        expect(page.locator("#imageStatus")).to_contain_text("尚未保存")
+        assert page.locator("dialog").evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
+        page.screenshot(path=ART / "mobile-illustration.png")
+        click("redraw")
+        expect(page.locator("dialog>div>h2")).to_contain_text("v4")
+        assets = read("article/2")["assets"]
+        assert assets[0]["theme"] == "深蓝" and all(v["theme"] == "薄荷" for v in assets[1:])
         assert not read()["publish_records"] and not read()["distribution_jobs"]
         assert not errors, errors
         print(

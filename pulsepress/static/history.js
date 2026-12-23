@@ -61,6 +61,9 @@ function imageData() {
     rev: activeVisual.rev,
     ...getFields(["heading", "content", "accent", "template"]),
     remove_artwork: !!$("#removeArt")?.checked,
+    theme: $("#artTheme").value,
+    motif: $("#artSymbol").value,
+    sync_theme: !!$("#syncColors")?.checked,
   };
 }
 function pictureChanged() {
@@ -82,7 +85,11 @@ function imageHelp() {
     流程: "起点 | 过程 | 结果",
     时间线: "最初 | 之后 | 现在",
   };
-  $("#templateHelp").textContent = labels[choice] || "图片只显示填入的内容。可手动换行。";
+  $("#templateHelp").textContent = labels[choice] || "内容可手动换行。";
+  $("#symbolSlot").hidden =
+    !["封面", "知识"].includes(choice) ||
+    $("#artTheme").value === "经典" ||
+    (activeVisual.illustrated && !$("#removeArt")?.checked);
 }
 async function imageEditor(id) {
   const saved = await api("image/" + id),
@@ -106,6 +113,9 @@ async function imageEditor(id) {
      <div class="form">${field("图上标题", "heading", v.heading, "area")}${field("内容", "content", v.content, "area")}
      <div class="cols">${field("强调色", "accent", v.accent, "color")}<label><span>版式</span>${select("template", options, v.template)}</label></div>
      <p class="muted" id="templateHelp"></p>${locked ? "" : art}
+     <div class="cols"><label><span>画面主题</span>${select("artTheme", Object.keys(saved.themes), v.theme)}</label>
+     <label id="symbolSlot"><span>图形</span>${select("artSymbol", saved.motifs, v.motif)}</label></div>
+     ${locked ? "" : '<label class="checkField"><input type="checkbox" id="syncColors">将主题和强调色应用到本稿全部图片</label><p class="muted">预览只显示本张。新版将自动调整颜色对比度。</p>'}
      <div class="actions">${locked ? "" : btn("预览效果", "imagePreview") + btn("保存并重新生成", "redraw", "primary")}
      ${canIllustrate ? btn("AI 插画", "aiimage") : ""}${btn("返回稿件", "edit:" + v.article)}</div></div></div>`,
   );
@@ -115,7 +125,8 @@ async function imageEditor(id) {
     $$("#pictureEditor input,#pictureEditor textarea,#pictureEditor select").forEach((el) => {
       el.disabled = true;
     });
-  $("#pictureEditor").addEventListener("input", () => {
+  $("#pictureEditor").addEventListener("input", (event) => {
+    if (event.target.id === "artTheme") $("#accent").value = saved.themes[event.target.value];
     imageHelp();
     $("#imageStatus").textContent = "输入已变更，请重新预览。";
   });

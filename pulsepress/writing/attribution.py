@@ -26,6 +26,8 @@ def topic_label(ref, short=False):
     when = date_label(ref.get("published"), short)
     if channel in ("项目发布", "发行登记") or (not channel and " 发布 " in title):
         version = version or title.partition(" 发布 ")[-1]
+        if not version:
+            return when + f"{name} 有一条" + ("发行记录" if channel == "发行登记" else "更新说明")
         if channel == "发行登记":
             return when + f"{name} 的发行记录里列出了 {version}"
         return when + f"{name} 发布了 {version}"

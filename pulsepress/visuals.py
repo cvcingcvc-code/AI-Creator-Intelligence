@@ -1,32 +1,44 @@
 """Render the same layout to PNG and portable UTF-8 SVG, without a network call."""
 
 import base64
-import os
-from functools import lru_cache
 from html import escape
 from io import BytesIO
-from pathlib import Path
+from threading import BoundedSemaphore
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 import db as d
 import draft_history as history
 import writing
+from artwork import icons, pages
+from artwork.canvas import THEMES
+from artwork.typography import font
 from writing import production
 
+# Keep peak temporary raster buffers bounded when the browser requests a whole gallery.
+_RENDER_SLOTS = BoundedSemaphore(3)
 
-@lru_cache(48)
-def font(size, bold=False):
-    for p in [
-        os.getenv("PULSE_FONT"),
-        "C:/Windows/Fonts/msyhbd.ttc" if bold else "C:/Windows/Fonts/msyh.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-" + ("Bold" if bold else "Regular") + ".ttc",
-        "/System/Library/Fonts/PingFang.ttc",
-        "C:/Windows/Fonts/simhei.ttf",
-    ]:
-        if p and Path(p).is_file():
-            return ImageFont.truetype(p, size, index=2 if "NotoSansCJK" in p else 0)
-    raise RuntimeError("请安装中文字体或设置 PULSE_FONT")
+
+def plan(a, e, k, ref):
+    lesson = writing.library().get(k["concept"])
+    primary = icons.motif_for(lesson.key if lesson else "")
+    diagram = ("原理图", k["concept"] + "如何运作？", e["analysis"]["steps"], "流程")
+    items = [("封面", a["title"], k["concept"], "封面"), diagram]
+    if a["platform"] == "小红书":
+        signal = writing.select(ref, k["concept"])
+        current = signal.lesson.concept == k["concept"]
+        statement = writing.news(ref, signal) if current else e["title"]
+        question = signal.lesson.ask if current else "你最想复查哪一步？"
+        items = [
+            items[0],
+            ("动态", "原文说了什么？", statement, "知识"),
+            ("原理", k["concept"], k["explanation"], "知识"),
+            diagram,
+            ("实践", "试试这个场景", k["sample"], "知识"),
+            ("提醒", "容易踩的坑", k["caution"] + "。", "知识"),
+            ("互动", "换你来判断", f"可以核对{e['analysis']['check']}。{question}", "知识"),
+        ]
+    return items, primary
 
 
 def generate(aid):
@@ -41,26 +53,10 @@ def generate(aid):
             return "已保留现有配图"
         k = d.one(c, d.cards, topic=a["topic"])
         e = d.one(c, d.events, id=d.one(c, d.topics, id=a["topic"])["event"])
-        diagram = ("原理图", k["concept"] + "如何运作？", e["analysis"]["steps"], "流程")
-        items = [("封面", a["title"], k["concept"], "封面"), diagram]
-        if a["platform"] == "小红书":
-            note = production.sources(c, a)
-            ref = note["evidence"][0]
-            signal = writing.select(ref, k["concept"])
-            current = signal.lesson.concept == k["concept"]
-            statement = writing.news(ref, signal) if current else e["title"]
-            question = signal.lesson.ask if current else "你最想复查哪一步？"
-            items = [
-                items[0],
-                ("动态", "资料里提到了什么？", statement, "知识"),
-                ("原理", k["concept"], k["explanation"], "知识"),
-                diagram,
-                ("实践", "试试这个场景", k["sample"], "知识"),
-                ("提醒", "别忽略这个细节", k["caution"] + "。", "知识"),
-                ("互动", "换你来试一次", f"可以核对{e['analysis']['check']}。{question}", "知识"),
-            ]
+        note = production.sources(c, a)
+        items, primary = plan(a, e, k, note["evidence"][0] if note else {})
         for i, (kind, title, content, template) in enumerate(items):
-            d.add(
+            vid = d.add(
                 c,
                 d.assets,
                 article=aid,
@@ -69,14 +65,31 @@ def generate(aid):
                 heading=title,
                 content=content,
                 template=template,
-                accent="#137d84",
+                accent=THEMES["薄荷"][3],
                 updated=d.now(),
             )
+            motif = {"动态": "材料", "互动": "对话", "实践": "命令", "提醒": "检查"}.get(kind, primary)
+            d.add(c, d.visual_styles, asset=vid, theme="薄荷", motif=motif)
+        # A broken layout must not be silently counted as a usable image.
+        watermark = history.book(c, a)["watermark"]
+        for item in history.collect(c, aid):
+            render(item, a["platform"], watermark, "svg")
         history.attach_initial(c, a)
     return f"#{aid} 生成 {len(items)} 张"
 
 
 def render(v, platform, watermark, fmt="png"):
+    if v.get("theme", "经典") == "经典":
+        return classic(v, platform, watermark, fmt)
+    source = history.background_file(v.get("_background"))
+    if fmt == "svg":
+        return pages.make_page(v, platform, watermark, fmt, source).result()
+    with _RENDER_SLOTS:
+        return pages.make_page(v, platform, watermark, "png", source).result()
+
+
+def classic(v, platform, watermark, fmt):
+    """Preserve older snapshots and exports made with the first layout engine."""
     cover = v["template"] == "封面"
     wx = platform == "微信"
     w, h = (1350, 600) if wx and cover else (1080, 920 if wx else 1440)

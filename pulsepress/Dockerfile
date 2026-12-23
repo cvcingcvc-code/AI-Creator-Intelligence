@@ -8,6 +8,7 @@ RUN --mount=type=secret,id=proxy_ca if [ -f /run/secrets/proxy_ca ]; then export
 COPY --chown=pulse:pulse *.py ./
 COPY --chown=pulse:pulse static static
 COPY --chown=pulse:pulse writing writing
+COPY --chown=pulse:pulse artwork artwork
 COPY --chown=pulse:pulse migrations migrations
 USER pulse
 EXPOSE 8765

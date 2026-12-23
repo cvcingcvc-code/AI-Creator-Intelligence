@@ -843,6 +843,7 @@ async function action(code) {
       await imageEditor(+x);
       break;
     case "redraw":
+      if (imageData().sync_theme && !confirm("将配色应用到这篇稿件的全部图片？历史版本仍会保留。")) return;
       await changed("image/" + activeVisual.id, imageData(), activeVisual.article);
       break;
     case "decide": {

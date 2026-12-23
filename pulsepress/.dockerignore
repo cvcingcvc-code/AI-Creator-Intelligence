@@ -5,6 +5,8 @@
 !static/**
 !writing/
 !writing/**
+!artwork/
+!artwork/**
 !migrations/
 !migrations/**
 **/__pycache__

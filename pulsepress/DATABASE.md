@@ -1,6 +1,6 @@
 # 数据与恢复
 
-默认数据在本目录的 data/pulse.db，SQLite WAL、外键约束、20 秒写等待。系统时间为含 +08:00 的 ISO 字符串。原文仅提供日期时保留 YYYY-MM-DD。无可靠发布时间时 published 为空，收录日期及更新时间使用独立的时间标签。d.init() 运行 Alembic 版本 001 至 007，随后幂等补齐预置订阅、行业词典和旧记录指纹。表名见 db.py，所有业务表都有整数 id 和创建时间 created。
+默认数据在本目录的 data/pulse.db，SQLite WAL、外键约束、20 秒写等待。系统时间为含 +08:00 的 ISO 字符串。原文仅提供日期时保留 YYYY-MM-DD。无可靠发布时间时 published 为空，收录日期及更新时间使用独立的时间标签。d.init() 运行 Alembic 版本 001 至 008，随后幂等补齐预置订阅、行业词典和旧记录指纹。表名见 db.py，所有业务表都有整数 id 和创建时间 created。
 
 | 表 | 用途与关系 |
 |---|---|
@@ -14,6 +14,7 @@
 | articles、article_versions、drafts | 每个选题各平台至多一稿。rev 提供编辑冲突检测。文字版本和图片版本按稿件、rev 对应。 |
 | visual_assets、backgrounds | 当前卡片位置、模板、文字与颜色，可选插画文件名 |
 | visual_versions | 已保存的图文参数、顺序、插画引用、水印、操作与恢复来源版本。二进制插画单独保存在本机。 |
+| visual_styles | 迁移 008。每张图的主题与图标，在 visual_versions 同步留存。缺少样式的旧版沿用经典排版。 |
 | distribution_jobs、publish_records | 按稿件、版本、通道记录。发布链接唯一，微信远程返回标识与手动发布分开。 |
 | performance、feedback、reviews_daily | 追加真实累计值、人工评分、拒绝原因和复盘；统计使用最新一次回填 |
 | style_profiles、article_vectors | 私人参考、句式与配色统计、按文章版本和模型缓存向量 |

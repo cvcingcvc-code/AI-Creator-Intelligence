@@ -42,6 +42,9 @@ class Materials(unittest.TestCase):
             published=None,
             version="v1",
         )
+        without_number = release | {"version": "", "title": "Release update"}
+        self.assertNotIn("发布了 。", writing.news(without_number, writing.select(without_number)))
+        self.assertIn("更新说明", writing.news(without_number, writing.select(without_number)))
         angle = writing.select(release)
         self.assertEqual(angle.lesson.concept, "结构化输出")
         self.assertEqual(angle.field, "摘要")

@@ -21,7 +21,7 @@
 | GET /api/export/{aid}/{fmt} | html 或 zip，取已保存版本 |
 | GET /api/image/{vid}.{fmt} | png 或 svg，按需渲染 |
 | GET /api/image/{vid} | 图片参数及当前稿件版本，不返回本机文件名 |
-| POST /api/image/{vid}/preview、/api/image/{vid} | 均需 rev、heading、content、accent、template，可选 remove_artwork。预览返回 PNG，不保存 |
+| POST /api/image/{vid}/preview、/api/image/{vid} | 均需 rev、heading、content、accent、template，可选 remove_artwork、theme、motif、sync_theme。GET /api/image/{vid} 返回可用 themes 和 motifs。预览只返回单张 PNG，不保存。保存时 sync_theme 为 true 会在同一事务内为本稿其他卡片应用主题和强调色 |
 | POST /api/order/{aid} | rev 与 ids 数组，包含本篇小红书全部图片的 id |
 | POST /api/article/{aid}/watermark | rev 与 watermark，本稿最多 30 字，空串移除 |
 | GET /api/article/{aid}/versions?before=... | 取早于指定版本的最多 50 条，倒序 |

@@ -420,7 +420,7 @@ def lookup_asset(c, vid, rev=None, *, editing=False):
     image = next((v for v in view["assets"] if v["id"] == vid), None)
     if not image:
         raise ValueError("稿件版本中缺少这张图")
-    return a, view, image
+    return a, view, history.CLASSIC | {"_total": len(view["assets"])} | image
 
 
 @app.get("/api/image/{vid}.{fmt}")
@@ -436,6 +436,8 @@ def get_asset(vid: int):
         a, view, v = lookup_asset(c, vid)
         return dict(
             asset=history.public(v),
+            themes={k: colors[3] for k, colors in visuals.THEMES.items()} | {"经典": "#137d84"},
+            motifs=list(visuals.icons.MOTIFS),
             platform=a["platform"],
             rev=a["rev"],
             state=a["state"],
@@ -451,6 +453,9 @@ class Visual(BaseModel, extra="forbid"):
     accent: str = Field(pattern="^#[0-9a-fA-F]{6}$")
     template: Literal["知识", "流程", "封面", "架构", "时间线", "对比"]
     remove_artwork: bool = False
+    theme: str | None = Field(default=None, max_length=10)
+    motif: str | None = Field(default=None, max_length=10)
+    sync_theme: bool = False
 
     def apply(self, v):
         if any(
@@ -465,9 +470,14 @@ class Visual(BaseModel, extra="forbid"):
             raise ValueError(f"请用 | 分隔 {parts} 项内容")
         if (v["kind"] == "封面") != (self.template == "封面"):
             raise ValueError("请保留封面类型")
-        change = self.model_dump(exclude={"rev", "remove_artwork"})
+        if self.theme is not None and self.theme != "经典" and self.theme not in visuals.THEMES:
+            raise ValueError("未知图片主题")
+        if self.motif is not None and self.motif not in visuals.icons.MOTIFS:
+            raise ValueError("未知主题图标")
+        change = self.model_dump(include={"heading", "content", "template", "accent"})
+        styles = self.model_dump(include={"theme", "motif"}, exclude_none=True)
         layer = {"_background": None} if self.remove_artwork else {}
-        return v | change | layer, change
+        return v | change | styles | layer, change
 
 
 @app.post("/api/image/{vid}/preview")
@@ -483,14 +493,33 @@ def update_image(vid: int, data: Visual):
     with d.engine.begin() as c:
         a, view, v = lookup_asset(c, vid, data.rev, editing=True)
         proposed, change = data.apply(v)
-        if v == proposed:
+        edits = []
+        for asset in view["assets"]:
+            current = history.CLASSIC | {"_total": len(view["assets"])} | asset
+            if asset["id"] == vid:
+                target = proposed
+                fields = change
+            elif data.sync_theme:
+                target = current | dict(theme=proposed["theme"], accent=proposed["accent"])
+                fields = {"accent": target["accent"]}
+            else:
+                continue
+            if target == current:
+                continue
+            try:
+                visuals.render(target, a["platform"], view["watermark"], "svg")
+            except ValueError as err:
+                raise ValueError(f"第 {asset['position'] + 1} 张图片 · {err}") from err
+            edits.append((target, fields))
+        if not edits:
             return {"message": "图片没有变化", "rev": a["rev"]}
-        visuals.render(proposed, a["platform"], view["watermark"], "svg")
-        d.edit(c, d.assets, vid, **change, updated=d.now())
+        for target, fields in edits:
+            d.edit(c, d.assets, target["id"], **fields, updated=d.now())
+            d.put(c, d.visual_styles, dict(asset=target["id"]), theme=target["theme"], motif=target["motif"])
         if data.remove_artwork and v.get("_background"):
             d.put(c, d.backgrounds, dict(asset=vid), filename=None)
-        rev = ed.save(c, a["id"], purpose="修改" + v["kind"])
-        return {"message": "配图已更新", "rev": rev}
+        rev = ed.save(c, a["id"], purpose="整套配色" if len(edits) > 1 else "修改" + v["kind"])
+        return {"message": f"已更新 {len(edits)} 张配图", "rev": rev}
 
 
 class CardOrder(BaseModel, extra="forbid"):

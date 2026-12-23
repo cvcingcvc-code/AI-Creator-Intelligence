@@ -214,3 +214,5 @@ sa.Index("ix_fact_decisions_revision", fact_log.c.article, fact_log.c.rev, fact_
 editions = table(
     "visual_versions", "article:@articles rev:i purpose source_rev:i watermark assets:j", "article rev"
 )
+
+visual_styles = table("visual_styles", "asset:@visual_assets theme motif", "asset")

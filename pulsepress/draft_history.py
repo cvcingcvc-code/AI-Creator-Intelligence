@@ -13,7 +13,10 @@ VISUAL_FIELDS = {
     "template": "版式",
     "position": "顺序",
     "_background": "插画",
+    "theme": "主题",
+    "motif": "图标",
 }
+CLASSIC = {"theme": "经典", "motif": "材料"}
 MODES = ("图文", "文字", "配图")
 
 
@@ -48,7 +51,14 @@ def collect(c, aid):
         row["asset"]: row["filename"]
         for row in d.rows(c, d.backgrounds, d.backgrounds.c.asset.in_([v["id"] for v in images]))
     }
-    return [v | {"_background": bg.get(v["id"])} for v in images]
+    styles = {
+        row["asset"]: {k: row[k] for k in CLASSIC}
+        for row in d.rows(c, d.visual_styles, d.visual_styles.c.asset.in_([v["id"] for v in images]))
+    }
+    return [
+        v | {"_background": bg.get(v["id"]), "_total": len(images)} | styles.get(v["id"], CLASSIC)
+        for v in images
+    ]
 
 
 def frame(c, aid, rev):
@@ -95,8 +105,10 @@ def attach_initial(c, article):
 
 
 def public(v):
-    return {k: value for k, value in v.items() if not k.startswith("_")} | dict(
-        illustrated=bool(v.get("_background"))
+    return (
+        CLASSIC
+        | {k: value for k, value in v.items() if not k.startswith("_")}
+        | dict(illustrated=bool(v.get("_background")))
     )
 
 
@@ -155,7 +167,11 @@ def compare(c, a, target):
     images = []
     for v in view["assets"] if view else []:
         now = latest.get(v["id"]) or {}
-        changed = [label for key, label in VISUAL_FIELDS.items() if now.get(key) != v.get(key)]
+        changed = [
+            label
+            for key, label in VISUAL_FIELDS.items()
+            if now.get(key, CLASSIC.get(key)) != v.get(key, CLASSIC.get(key))
+        ]
         images.append(public(v) | dict(changes=changed))
     mark_change = bool(view and view["watermark"] != active["watermark"])
     compatible = bool(images and set(latest) == {v["id"] for v in images})
@@ -215,8 +231,14 @@ def restore(c, aid, rev, target, mode):
                 c,
                 d.assets,
                 v["id"],
-                **{k: v[k] for k in VISUAL_FIELDS if not k.startswith("_")},
+                **{k: v[k] for k in VISUAL_FIELDS if not k.startswith("_") and k not in CLASSIC},
                 updated=d.now(),
+            )
+            d.put(
+                c,
+                d.visual_styles,
+                dict(asset=v["id"]),
+                **{k: v.get(k, default) for k, default in CLASSIC.items()},
             )
             if name or d.one(c, d.backgrounds, asset=v["id"]):
                 d.put(c, d.backgrounds, dict(asset=v["id"]), filename=name)
