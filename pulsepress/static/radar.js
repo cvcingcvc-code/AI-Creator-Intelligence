@@ -6,6 +6,7 @@ const radarDefault = () => ({
   source: 0,
   days: 0,
   evidence: "",
+  angle: "",
   order: "时间",
   page: 1,
 });
@@ -42,6 +43,7 @@ function filterTools() {
  <div class="actions narrow">${optionsFor("industry", "行业", [["", "全部行业"], ...S.industries.map((s) => s.name)], f.industry)}
  ${optionsFor("category", "类别", [["", "全部类别"], ...types], f.category)}
  ${optionsFor("origin", "来源", [[0, "全部来源"], ...S.sources.map((s) => [s.id, s.name])], f.source)}
+ ${optionsFor("angleFilter", "未创作角度", [["", "全部角度"], "多个角度", "已手选", "需重选"], f.angle)}
  ${optionsFor("signal", "证据", [["", "全部证据"], "有原始出处", "有互动", "中英对照", "双语待核", "多条记录", "多方报道", "仅线索"], f.evidence)}
  ${optionsFor(
    "duration",
@@ -98,7 +100,7 @@ function radarRows() {
         e.listed ? "索引标注 " + e.listed : null,
         e.time_label ? e.time_label + " " + longDate(e.time) : "发布时间未标注",
       ].filter(Boolean);
-      return `<article class="item radaritem"><div class="spread"><div class="grow"><div class="sub">${tag(e.category, "blue")}${tag(e.tags[0], "green")}<span>${esc(e.source)}</span>${count > 1 ? tag(count + " 条出处", "purple") : ""}</div>
+      return `<article class="item radaritem"><div class="spread"><div class="grow"><div class="sub">${tag(e.category, "blue")}${tag(e.tags[0], "green")}<span>${esc(e.source)}</span>${count > 1 ? tag(count + " 条出处", "purple") : ""}${e.stage === "已创作" ? tag("已创作") : e.angle_expired ? tag("需重选角度", "orange") : e.angle_choice ? tag("已手选", "green") : e.angle_count > 1 ? tag(e.angle_count + " 个角度", "blue") : ""}</div>
    ${btn(e.title, "topic:" + e.topic, "title")}</div>${score}</div>
    ${e.title_zh ? sub("索引译名 · " + e.title_zh) : ""}
    ${languagePair(e, true)}

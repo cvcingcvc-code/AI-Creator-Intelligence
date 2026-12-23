@@ -10,6 +10,7 @@
 | item_observations | 每个订阅与规范 URL 一条来源记录，关联 raw_items。保留中英文版本、入口、短摘录、引用、主体、归并依据及最后观测时间。 |
 | item_features | 每个 raw_items 记录一组可复用特征。版本或论文标识、标题与内容指纹、实体、动作和数值用于跨批次匹配。 |
 | topics、topic_scores | 每个事件一个选题，分项与总分变化追加历史 |
+| topic_angles | 迁移 011 按选题追加选择记录，引用 item_observations。lesson 留空表示恢复自动，最新记录与题名、来源、摘要等指纹一致才继续使用。仅保留原文命中词与位置，不另存正文 |
 | research_notes、knowledge_cards | 证据链接、短摘录、核对状态、技术解释与案例 |
 | articles、article_versions、drafts | 每个选题各平台至多一稿。rev 提供编辑冲突检测。文字版本和图片版本按稿件、rev 对应。 |
 | visual_assets、backgrounds | 当前卡片位置、模板、文字与颜色，可选插画文件名 |

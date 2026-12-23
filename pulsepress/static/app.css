@@ -1664,3 +1664,59 @@ input[type="file"] {
   white-space: normal;
   font-size: 13px;
 }
+
+.angleGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.angleItem {
+  min-width: 0;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.angleItem.isActive {
+  border-color: var(--blue);
+}
+.angleItem .spread {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.angleItem .angleAction {
+  color: var(--blue);
+  font-size: 13px;
+  padding: 5px 9px;
+  min-height: 34px;
+}
+.angleQuote {
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 13px;
+  border-radius: 7px;
+  padding: 8px 10px;
+  word-break: normal;
+}
+.angleQuote mark {
+  color: var(--blue);
+  background: var(--tint);
+  font-weight: 600;
+}
+.angleItem summary,
+.angleHistory summary {
+  cursor: pointer;
+  color: var(--blue);
+  margin-top: 9px;
+  font-size: 13px;
+}
+.anglePriors summary {
+  color: var(--muted);
+}
+.angleHistory .item {
+  flex-wrap: wrap;
+}
+.angleItem p {
+  margin: 7px 0;
+}

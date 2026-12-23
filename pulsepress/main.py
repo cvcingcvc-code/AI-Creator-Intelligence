@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, model_validator
 
+import angles
 import archive
 import collection_history as batches
 import collector
@@ -30,6 +31,7 @@ import monitor
 import optimizer
 import providers
 import radar
+import scoring
 import semantics
 import style_api
 import verification
@@ -208,11 +210,12 @@ def get_radar(
     source: int = Query(0, ge=0),
     days: int = Query(0, ge=0, le=3650),
     evidence: str = Query("", max_length=20),
+    angle: Literal["", "多个角度", "已手选", "需重选"] = "",
     order: Literal["时间", "评分", "入库"] = "时间",
     page: int = Query(1, ge=1),
 ):
     with d.engine.connect() as c:
-        return radar.matches(c, q, industry, category, source, days, evidence, order, page)
+        return radar.matches(c, q, industry, category, source, days, evidence, order, page, angle)
 
 
 @app.get("/api/collections")
@@ -270,17 +273,40 @@ def get_topic(tid: int):
                 {k: a[k] for k in ("id", "title", "state", "platform")}
                 for a in d.rows(c, d.articles, d.articles.c.topic == prior)
             ]
+        refs = evidence.references(c, t["event"])[t["event"]]
+        card = d.one(c, d.cards, topic=tid)
+        note = d.one(c, d.notes, topic=tid)
+        fresh = angles.fresh(note, refs)
         return dict(
+            angles=angles.inspect(c, tid, refs, card),
             related=related,
             topic=t,
-            citations=evidence.references(c, t["event"])[t["event"]],
+            citations=refs,
             parent=parent,
             event=event,
             score=d.rows(c, d.scores, d.scores.c.topic == tid, d.scores.c.id.desc(), 1)[0],
             refs=d.rows(c, d.raw, d.raw.c.event == t["event"]),
-            note=d.one(c, d.notes, topic=tid),
-            card=d.one(c, d.cards, topic=tid),
+            note=note,
+            note_stale=bool(note and not fresh),
+            card=card,
         )
+
+
+@app.post("/api/topic/{tid}/angle")
+def change_angle(tid: int, choice: angles.Choice):
+    with jobs.queue_lock, d.engine.begin() as c:
+        topic = require(c, d.topics, tid)
+        if c.scalar(d.sa.select(d.runs.c.id).where(d.runs.c.status.in_(jobs.active)).limit(1)):
+            raise history.Conflict("任务仍在进行，请等队列空闲后再选角度")
+        refs = evidence.references(c, topic["event"])[topic["event"]]
+        changed = angles.choose(c, tid, refs, d.one(c, d.cards, topic=tid), choice)
+        if changed:
+            scoring.score(c, only=tid)
+            note = d.one(c, d.notes, topic=tid)
+            if angles.fresh(note, refs) and isinstance(note.get("findings"), dict):
+                card = d.one(c, d.cards, topic=tid)
+                d.edit(c, d.notes, note["id"], findings=note["findings"] | {"编辑建议": card["sample"]})
+        return {"changed": changed, "message": "已更新选题和评分" if changed else "当前角度未变"}
 
 
 class Job(BaseModel):

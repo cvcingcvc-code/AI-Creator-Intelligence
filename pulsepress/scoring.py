@@ -8,6 +8,7 @@ from datetime import datetime
 
 import sqlalchemy as sa
 
+import angles
 import db as d
 import evidence
 import writing
@@ -261,95 +262,116 @@ def families(grouped, topics, written):
 
 def analyze():
     with d.engine.begin() as c:
-        clock = datetime.now(d.TZ)
-        cfg = d.config(c)
-        follows = [k["word"] for k in d.rows(c, d.keywords) if k["kind"] != "黑名单"]
-        grouped = evidence.references(c)
-        topics = {t["event"]: t for t in d.rows(c, d.topics)}
-        events = {e["id"]: e for e in d.rows(c, d.events)}
-        cards = {k["topic"]: k for k in d.rows(c, d.cards)}
-        articles = {v["id"]: v for v in d.rows(c, d.articles)}
-        written = {a["topic"] for a in articles.values()}
-        parents, series = families(grouped, topics, written)
-        prior = {}
-        for a in articles.values():
-            if a["topic"] in cards:
-                concept = cards[a["topic"]]["concept"]
-                prior[concept] = max(prior.get(concept, ""), a["created"])
-        by_topic = {t["id"]: eid for eid, t in topics.items()}
-        ratings = defaultdict(list)
-        for r in d.rows(c, d.feedback, d.feedback.c.rating.is_not(None)):
-            eid = by_topic[articles[r["article"]]["topic"]]
-            if eid in grouped:
-                ratings[grouped[eid][0]["name"]].append(r["rating"])
-        last_scores = sa.select(sa.func.max(d.scores.c.id)).group_by(d.scores.c.topic)
-        recent = {s["topic"]: s for s in d.rows(c, d.scores, d.scores.c.id.in_(last_scores))}
-        changed = 0
-        for eid, refs in grouped.items():
-            event = events[eid]
-            lead = refs[0]
-            signal = writing.select(lead, used=prior)
-            lesson = signal.lesson.materials()
-            topic = topics.get(eid)
-            tid = topic and topic["id"]
-            done = tid in written
-            if done and tid in cards:
-                old = cards[tid]
-                info = event["analysis"] or {}
-                signal = writing.select(lead, old["concept"])
-                lesson = (
-                    topic["angle"],
-                    old["concept"],
-                    info.get("steps", lesson[2]),
-                    old["explanation"],
-                    old["sample"],
-                    old["caution"],
-                    info.get("check", lesson[-1]),
-                )
-            angle, concept, _, detail, case, risk, _ = lesson
-            if signal.lesson.manual and not done:
-                subject = lead["title_zh"] or lead["title"]
-                angle = subject[:34].rstrip() + ("…" if len(subject) > 34 else "") + "，哪些信息还要查？"
-            previous = prior.get(concept)
-            earlier = series.get(eid)
-            parent = parents.get(eid) if lead["identity"].startswith("release:") else event["parent"]
-            data, parts, tags = evaluate(
-                refs,
-                lesson,
-                cfg["weights"],
-                follows,
-                ratings[lead["name"]],
-                done,
-                previous,
-                parent,
-                clock,
-                signal,
+        return score(c)
+
+
+def score(c, *, only=None):
+    # Reuse one transaction for a human choice, its card and its full score history.
+    choices = angles.latest(c, only)
+    clock = datetime.now(d.TZ)
+    cfg = d.config(c)
+    follows = [k["word"] for k in d.rows(c, d.keywords) if k["kind"] != "黑名单"]
+    grouped = evidence.references(c)
+    topics = {t["event"]: t for t in d.rows(c, d.topics)}
+    events = {e["id"]: e for e in d.rows(c, d.events)}
+    cards = {k["topic"]: k for k in d.rows(c, d.cards)}
+    articles = {v["id"]: v for v in d.rows(c, d.articles)}
+    written = {a["topic"] for a in articles.values()}
+    parents, series = families(grouped, topics, written)
+    prior = {}
+    for a in articles.values():
+        if a["topic"] in cards:
+            concept = cards[a["topic"]]["concept"]
+            prior[concept] = max(prior.get(concept, ""), a["created"])
+    by_topic = {t["id"]: eid for eid, t in topics.items()}
+    ratings = defaultdict(list)
+    for r in d.rows(c, d.feedback, d.feedback.c.rating.is_not(None)):
+        eid = by_topic[articles[r["article"]]["topic"]]
+        if eid in grouped:
+            ratings[grouped[eid][0]["name"]].append(r["rating"])
+    last_scores = sa.select(sa.func.max(d.scores.c.id)).group_by(d.scores.c.topic)
+    recent = {s["topic"]: s for s in d.rows(c, d.scores, d.scores.c.id.in_(last_scores))}
+    changed = 0
+    for eid, refs in grouped.items():
+        event = events[eid]
+        lead = refs[0]
+        topic = topics.get(eid)
+        tid = topic and topic["id"]
+        if only is not None and tid != only:
+            continue
+        done = tid in written
+        choice = choices.get(tid)
+        chosen = angles.resolve(choice, lead)
+        signals = writing.choices(lead)
+        signal = chosen or writing.recommend(signals, prior)
+        lesson = signal.lesson.materials()
+        if done and tid in cards:
+            old = cards[tid]
+            info = event["analysis"] or {}
+            signal = writing.select(lead, old["concept"])
+            lesson = (
+                topic["angle"],
+                old["concept"],
+                info.get("steps", lesson[2]),
+                old["explanation"],
+                old["sample"],
+                old["caution"],
+                info.get("check", lesson[-1]),
             )
-            if earlier:
-                data["previous_topic"] = earlier
-                parts[-1]["reason"] += " · 可对照同项目的历史稿件"
-            total = sum(p["score"] for p in parts)
-            updates = dict(analysis=data, tags=tags, parent=parent)
-            if not done:
-                updates["title"] = lead["title"]
-            if any(event[k] != v for k, v in updates.items()):
-                d.edit(c, d.events, eid, **updates)
-            target = dict(
-                angle=angle, score=total, stage="已创作" if done else topic["stage"] if topic else "待研究"
-            )
-            if not topic:
-                tid = d.add(c, d.topics, event=eid, **target)
-            elif any(topic[k] != v for k, v in target.items()):
-                d.edit(c, d.topics, tid, **target)
-            if tid not in recent or recent[tid]["parts"] != parts:
-                d.add(c, d.scores, topic=tid, parts=parts, total=total)
-                changed += 1
-            card = dict(concept=concept, explanation=detail, sample=case, caution=risk)
-            if tid not in cards:
-                d.add(c, d.cards, topic=tid, **card)
-            elif not done and any(cards[tid][k] != v for k, v in card.items()):
-                d.edit(c, d.cards, cards[tid]["id"], **card)
-        return f"已分析 {len(grouped)} 个事件，更新 {changed} 份评分"
+        angle, concept, _, detail, case, risk, _ = lesson
+        if signal.lesson.manual and not done:
+            subject = lead["title_zh"] or lead["title"]
+            angle = subject[:34].rstrip() + ("…" if len(subject) > 34 else "") + "，哪些信息还要查？"
+        previous = prior.get(concept)
+        earlier = series.get(eid)
+        parent = parents.get(eid) if lead["identity"].startswith("release:") else event["parent"]
+        data, parts, tags = evaluate(
+            refs,
+            lesson,
+            cfg["weights"],
+            follows,
+            ratings[lead["name"]],
+            done,
+            previous,
+            parent,
+            clock,
+            signal,
+        )
+        data["angle_count"] = sum(1 for a in signals if a.anchor and not a.lesson.manual)
+        if choice and choice["lesson"]:
+            if chosen:
+                data["angle_choice"] = dict(id=choice["id"], selected=choice["created"])
+            elif not done:
+                data["angle_expired"] = True
+                reason = "手选角度的原始材料已变动，请重新选择或恢复自动"
+                data["reasons"].append(reason)
+                data["suitable"] = False
+                data["platform"] = reason
+        if earlier:
+            data["previous_topic"] = earlier
+            parts[-1]["reason"] += " · 可对照同项目的历史稿件"
+        total = sum(p["score"] for p in parts)
+        updates = dict(analysis=data, tags=tags, parent=parent)
+        if not done:
+            updates["title"] = lead["title"]
+        if any(event[k] != v for k, v in updates.items()):
+            d.edit(c, d.events, eid, **updates)
+        target = dict(
+            angle=angle, score=total, stage="已创作" if done else topic["stage"] if topic else "待研究"
+        )
+        if not topic:
+            tid = d.add(c, d.topics, event=eid, **target)
+        elif any(topic[k] != v for k, v in target.items()):
+            d.edit(c, d.topics, tid, **target)
+        if tid not in recent or recent[tid]["parts"] != parts:
+            d.add(c, d.scores, topic=tid, parts=parts, total=total)
+            changed += 1
+        card = dict(concept=concept, explanation=detail, sample=case, caution=risk)
+        if tid not in cards:
+            d.add(c, d.cards, topic=tid, **card)
+        elif not done and any(cards[tid][k] != v for k, v in card.items()):
+            d.edit(c, d.cards, cards[tid]["id"], **card)
+    return f"已分析 {len(grouped)} 个事件，更新 {changed} 份评分"
 
 
 def ranked(c):

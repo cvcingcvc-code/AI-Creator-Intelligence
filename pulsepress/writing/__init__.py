@@ -162,6 +162,10 @@ def select(ref, concept=None, *, used=()):
         if concept in library():
             # Historical articles keep their teaching topic. Do not fabricate a term match.
             return Angle(library()[concept])
+    return recommend(angles, used)
+
+
+def recommend(angles, used):
     # An article already written from this concept must not turn a later release
     # into a copy. Consider other literal terms; do not invent a new one.
     return next((a for a in angles if a.anchor and a.lesson.concept not in used), angles[0])

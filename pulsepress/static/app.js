@@ -438,7 +438,18 @@ async function run(kind, topic, platform) {
 }
 
 async function topic(id) {
-  const { topic: t, event: e, score, citations, note, card, parent: former, related } = await api("topic/" + id);
+  const {
+    topic: t,
+    event: e,
+    score,
+    citations,
+    note,
+    note_stale,
+    card,
+    angles,
+    parent: former,
+    related,
+  } = await api("topic/" + id);
   show(
     "选题详情",
     panel(
@@ -448,9 +459,10 @@ async function topic(id) {
         (related || [])
           .map((a) => row(btn("历史" + a.platform + "稿 · " + a.title, "edit:" + a.id, "link"), tag(a.state)))
           .join("") +
-        `<div class="sub">${e.tags.map((x) => tag(x)).join("")}</div><br><div class="actions">${btn("研究原文", "research:" + id)}${btn("生成公众号文章", "write:" + id + ":微信", "primary")}${btn("生成小红书笔记", "write:" + id + ":小红书", "primary")}</div>`,
+        `<div class="sub">${e.tags.map((x) => tag(x)).join("")}</div><br><div class="actions">${btn("研究原文", "research:" + id)}${angles?.expired && !angles.locked ? tag("请先重新选择角度", "orange") : btn("生成公众号文章", "write:" + id + ":微信", "primary") + btn("生成小红书笔记", "write:" + id + ":小红书", "primary")}</div>`,
       tag(t.score + " / 100"),
     ) +
+      anglePanel(id, angles, citations[0]) +
       `<div class="cols topicDetails">${panel("评分依据", score.parts.map((p) => row(`<div class="spread"><b>${esc(p.label)}</b>${p.score} / ${p.max}</div><div class="bar"><i style="width:${(100 * p.score) / (p.max || 1)}%"></i></div>${sub(p.reason)}`)).join(""))}
  ${panel(
    "事件分析",
@@ -480,7 +492,7 @@ async function topic(id) {
  ${panel("来源与核验", citationList(citations, note))}` +
       (note
         ? panel(
-            "研究结论 · " + note.status,
+            "研究结论 · " + (note_stale ? "材料已更新，请重新研究" : note.status),
             Object.entries(note.findings)
               .map(([k, v]) => row("<b>" + esc(k) + "</b>" + sub(v)))
               .join(""),
@@ -776,6 +788,9 @@ async function action(code) {
       await changed("entry", { word: k.word, kind: k.kind });
       break;
     }
+    case "setAngle":
+      await setAngle(+x, y);
+      break;
     case "topic":
       await topic(+x);
       break;
@@ -920,6 +935,7 @@ async function action(code) {
           category: $("#category").value,
           source: +$("#origin").value,
           evidence: $("#signal").value,
+          angle: $("#angleFilter").value,
           days: +$("#duration").value,
           order: $("#radarOrder").value,
           page: 1,

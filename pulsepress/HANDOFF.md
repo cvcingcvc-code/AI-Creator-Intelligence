@@ -61,3 +61,5 @@ catalog 中 ARTICLE_HOSTS 存放经核查的文章域名，SIBLING_FEEDS 是同�
 新增专题同时维护 writing/lessons、artwork/icons、retrieval_terms 以及 tests/local_embeddings 的分组检索问题。用 verify_writing.py --replay 8 先做临时库实采，再用模拟日期检查专题去重。不足时允许减少产量。
 
 本机质量复测用 `python tests/local_inference.py --url http://127.0.0.1:11434/v1 --model 实际型号 --exercise`。需已有可信的免费本机服务。此脚本先测试目录和两次短回复，再执行两道写作题与四道审核定位题。只通过浏览器断言不代表六题全对。查看 exercise TEXT 和 REVIEW 的逐题输出。另加 --author 会执行真实采集和双平台写作。
+
+切入点通过 angles.py 与 scoring.score 共用一个事务，操作前检查队列、来源指纹和已有稿件。看 tests/test_angles.py 验证冲突、回滚和旧笔记更新。用 `python tests/browser_angles.py` 在空库联网，要求至少一条未写过且有两个不同原文角度的消息。它会重新分析、关闭页面、重启，再生成两平台稿件。

@@ -17,7 +17,7 @@ def stats(c):
     return dict(industries=industries, days=days, total=sum(industries.values()))
 
 
-def matches(c, q="", industry="", category="", source=0, days=0, evidence="", order="时间", page=1):
+def matches(c, q="", industry="", category="", source=0, days=0, evidence="", order="时间", page=1, angle=""):
     e, o, t = d.events.c, d.observations.c, d.topics.c
     analysis = e.analysis
     filters = [t.id.is_not(None)]
@@ -33,6 +33,14 @@ def matches(c, q="", industry="", category="", source=0, days=0, evidence="", or
     if days:
         since = (datetime.now(d.TZ).date() - timedelta(days=days - 1)).isoformat()
         filters.extend([analysis["time"].as_string() >= since, analysis["time"].as_string() <= d.now()])
+    if angle:
+        filters.append(t.stage != "已创作")
+        if angle == "多个角度":
+            filters.append(analysis["angle_count"].as_integer() >= 2)
+        elif angle == "已手选":
+            filters.append(analysis["angle_choice"]["id"].as_integer().is_not(None))
+        elif angle == "需重选":
+            filters.append(analysis["angle_expired"].as_boolean().is_(True))
     if evidence == "有互动":
         filters.append(analysis["attention"].as_string() != "数据不足")
     elif evidence == "有原始出处":
@@ -134,6 +142,9 @@ def matches(c, q="", industry="", category="", source=0, days=0, evidence="", or
                     "attribution",
                     "coverage",
                     "category",
+                    "angle_count",
+                    "angle_choice",
+                    "angle_expired",
                 )
             },
         )

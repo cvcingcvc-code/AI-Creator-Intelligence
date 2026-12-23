@@ -10,8 +10,9 @@
 | POST /api/models/{role}/select | slot 取 primary、alternate 或 disabled，前两项需传允许的 model |
 | POST /api/models/{role}/trial | 仅本机 TEXT 或 REVIEW，固定测试问题，最多 180 输出 Token |
 | POST /api/models/{role}/exercise | 仅当前本机型号。slot、model 和从 0 开始的 index。TEXT 两题、REVIEW 四题，每次只运行一题，返回预期、观察结果、是否匹配和用量。不能自定义输入 |
-| GET /api/topic/{tid} | 事件、八维分、知识卡、历史进展 parent、可对照的历史稿件 related、选题依据 event.analysis.selection、逐条出处 citations（如有则含 byline、doi 与抽样范围 scope）和研究笔记 |
-| GET /api/radar | 全库分页检索，支持 q、industry、category、source、days、evidence、order、page。每页 20 个事件，按资料时间、入库或评分排序。q 可查标题、摘要、byline 署名、DOI 和完整 DOI 链接。 |
+| GET /api/topic/{tid} | 事件、八维分、知识卡、历史进展 parent、可对照的历史稿件 related、选题依据 event.analysis.selection、逐条出处 citations（如有则含 byline、doi 与抽样范围 scope）和研究笔记。angles 提供原文中的选项、历史用稿、锁定状态和 revision。note_stale 表示既有笔记的首条材料已有变化 |
+| POST /api/topic/{tid}/angle | 提交当前 angles.revision 与 options 中的 key，空字符串恢复自动。角度、知识卡和评分在同一事务更新。已有稿件、队列繁忙或页面过期返回 409，不请求模型 |
+| GET /api/radar | 全库分页检索，支持 q、industry、category、source、days、evidence、angle、order、page。angle 可筛多个角度、已手选、需重选，三者均限未创作的选题。每页 20 个事件，按资料时间、入库或评分排序。q 可查标题、摘要、byline 署名、DOI 和完整 DOI 链接。 |
 | GET /api/source/{sid}/checks | 最近 12 次诊断、主地址错误、请求路径、公开样本和限流时间 |
 | GET /api/source/{sid}/leads | 最多 10 条二次目录中标记的相关线索，原文可用性另行确认 |
 | POST /api/source/{sid}/check | 复测一个已启用的公开来源并更新分析，遵守上游限流，拒绝付费搜索 |

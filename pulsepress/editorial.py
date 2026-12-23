@@ -1,5 +1,6 @@
 """Evidence, selection, local explainers and independent rule review."""
 
+import angles
 import db as d
 import draft_history as history
 import evidence
@@ -88,10 +89,22 @@ def write(tid, platform):
         old = d.one(c, d.articles, topic=tid, platform=platform)
         if old:
             return old["id"]
-        note = d.one(c, d.notes, topic=tid)
         t = d.one(c, d.topics, id=tid)
+        if not t:
+            raise ValueError("所选选题不存在")
         e = d.one(c, d.events, id=t["event"])
         k = d.one(c, d.cards, topic=tid)
+        sibling = d.one(c, d.articles, topic=tid)
+        note = production.sources(c, sibling) if sibling else d.one(c, d.notes, topic=tid)
+        selection = angles.latest(c, tid).get(tid)
+        refs = evidence.references(c, t["event"])[t["event"]]
+        lead = note["evidence"][0] if sibling and note and note.get("evidence") else refs[0] if refs else None
+        if selection and selection["lesson"]:
+            choice = angles.resolve(selection, lead)
+            if not choice or choice.lesson.concept != k["concept"]:
+                raise history.Conflict("手选角度与资料不一致，请先重新选择或恢复自动")
+        if not sibling and not angles.fresh(note, refs):
+            note = None
         cfg = d.config(c)
         count = c.scalar(
             d.sa.select(d.sa.func.count())
@@ -105,6 +118,15 @@ def write(tid, platform):
         with d.engine.connect() as c:
             note = d.one(c, d.notes, topic=tid)
     fields, record = production.generate(tid, e, k, note, platform, compose(e, k, note, platform))
+    if selection and selection["lesson"]:
+        record["context"]["selected_angle"] = dict(
+            id=selection["id"],
+            created=selection["created"],
+            field=selection["field"],
+            anchor=selection["anchor"],
+        )
+    if sibling:
+        record["context"]["paired_article"] = sibling["id"]
     with d.engine.begin() as c:
         aid = d.add(c, d.articles, topic=tid, platform=platform, rev=0)
         rev = save(c, aid, purpose="生成初稿", **fields)

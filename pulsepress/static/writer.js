@@ -49,6 +49,8 @@ function generationCard(data) {
         ${ctx.excerpt ? "<details><summary>对照原始摘录</summary>" + sub(ctx.excerpt) + "</details>" : ""}
       </div>
       <div><b>创作记录</b>${sub("专题规则 " + g.recipe + " · " + info.mode + " · " + record)}
+        ${ctx.selected_angle ? sub("手选角度 · " + longDate(ctx.selected_angle.created) + " · " + ctx.selected_angle.field + "「" + ctx.selected_angle.anchor + "」") : ""}
+        ${ctx.paired_article ? sub("沿用稿件 #" + ctx.paired_article + " 的资料快照") : ""}
         ${callLine(info.call)}
         ${info.issues.length ? row("<b>保留本地稿的原因</b>" + sub(info.issues.join("、"))) : ""}
         ${ctx.style ? sub(`偏好 v${ctx.style.rev} · ${ctx.style.title} · ${ctx.style.paragraph} · ${ctx.style.theme}${ctx.style.guide ? " · 含平台措辞偏好" : ""}`) + ctx.style.match.map(sub).join("") : ""}

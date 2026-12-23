@@ -226,3 +226,10 @@ style_rules = table("style_rules", "platform rev:i choices:j action", "platform 
 # Full scans and partial retests have different denominators. No private URLs in job summaries.
 batches = table("collection_batches", "batch scope job:@agent_runs started finished summary:j", "batch")
 sa.Index("ix_batches_scope_id", batches.c.scope, batches.c.id)
+
+# Append only. An empty choice records the return to automatic selection.
+angle_history = table(
+    "topic_angles",
+    "topic:@topics lesson concept field anchor reference:@item_observations fingerprint",
+)
+sa.Index("ix_topic_angle_history", angle_history.c.topic, angle_history.c.id)
