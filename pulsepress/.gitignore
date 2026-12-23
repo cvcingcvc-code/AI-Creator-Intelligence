@@ -1,0 +1,12 @@
+data/
+.venv/
+*.db*
+*.sqlite*
+.env
+.env.*
+!.env.example
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.log
+test-results/

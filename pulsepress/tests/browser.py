@@ -1,0 +1,170 @@
+"""Run with system Playwright, the app venv and Chromium. No credentials required."""
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+from urllib.request import urlopen
+import zipfile
+
+from PIL import Image
+from playwright.sync_api import sync_playwright,expect
+
+ROOT=Path(__file__).resolve().parents[1]
+PY=ROOT/(".venv/Scripts/python.exe" if os.name=="nt" else ".venv/bin/python")
+ART=ROOT/"test-results"
+ART.mkdir(exist_ok=True)
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1",0))
+    port=sock.getsockname()[1]
+URL=f"http://127.0.0.1:{port}"
+
+
+def read(path="state"):
+    with urlopen(URL+"/api/"+path,timeout=30) as r:
+        return json.load(r)
+
+
+def start(path):
+    env=dict(os.environ,PULSE_PORT=str(port),PULSE_DATA=str(path),PULSE_PASSWORD="",PULSE_DATABASE_URL="",
+             WECHAT_SECRET="",WECHAT_APPID="",TEXT_API_KEY="",IMAGE_API_KEY="",REVIEW_API_KEY="",EMBED_API_KEY="")
+    p=subprocess.Popen([PY,"main.py"],cwd=ROOT,env=env,stdout=subprocess.DEVNULL)
+    for _ in range(90):
+        try:
+            read()
+            return p
+        except OSError:
+            time.sleep(.25)
+    p.terminate()
+    raise RuntimeError("server did not start")
+
+
+def wait_for_run(kind):
+    for _ in range(180):
+        jobs=[j for j in read()["agent_runs"] if j["kind"]==kind]
+        if jobs and jobs[0]["status"]=="完成":
+            print(jobs[0]["log"],flush=True)
+            return
+        assert not jobs or jobs[0]["status"]!="失败",jobs[0]
+        time.sleep(1)
+    raise TimeoutError(kind)
+
+
+def test_live(b):
+    errors=[]
+    ctx=b.new_context(viewport={"width":1440,"height":980},permissions=["clipboard-read","clipboard-write"],accept_downloads=True)
+    page=ctx.new_page()
+    page.set_default_timeout(10000)
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    page.on("console",lambda m:errors.append(m.text) if m.type=="error" else None)
+    page.on("response",lambda r:errors.append((r.status,r.url)) if r.status>=400 else None)
+    page.on("requestfailed",lambda r:errors.append((r.url,r.failure)) if r.failure!="net::ERR_ABORTED" else None)
+    page.on("dialog",lambda d:d.accept())
+    page.goto(URL)
+    click=lambda code:page.locator(f'[data-do="{code}"]').first.click()
+    assert not read()["articles"]
+    click("run:今日工作流")
+    wait_for_run("今日工作流")
+    state=read()
+    print("sources",[(s["name"],s["count"]) for s in state["sources"] if s["status"]=="正常"])
+    assert sum(1 for s in state["sources"] if s["count"])>=5
+    assert len(state["raw_items"])>=50 and state["ranked"] and state["research_notes"]
+    assert len(state["visual_assets"])>=9
+    first={r["url"] for r in state["raw_items"]}
+    page.reload(wait_until="networkidle")
+    page.screenshot(path=ART/"desktop.png")
+    click("run:全网检索")
+    wait_for_run("全网检索")
+    state=read()
+    urls=[r["url"] for r in state["raw_items"]]
+    assert len(set(urls))==len(urls) and first.issubset(urls)
+    assert len(urls)-len(first)<=10
+    print("unique",len(first),len(urls),flush=True)
+    page.reload(wait_until="networkidle")
+    for i in range(14):
+        click(f"go:{i}")
+        expect(page.locator("nav .active")).to_have_attribute("data-do",f"go:{i}")
+        assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"),i
+    click("go:0")
+    click("topic:"+str(state["ranked"][0]["id"]))
+    expect(page.locator("dialog")).to_contain_text("真实关注度")
+    click("close")
+    for name in ["微信","小红书"]:
+        a=next(a for a in state["articles"] if a["platform"]==name)
+        aid=a["id"]
+        data=read("article/"+str(aid))
+        assert len(data["article"]["titles"])==5
+        assert (800<=len(a["body"])<=1600 if name=="微信" else 300<=len(a["body"])<=700)
+        assert a["review"] and a["fact_check"]=="待核验"
+        click("go:5" if name=="微信" else "go:6")
+        click(f"edit:{aid}")
+        page.fill("#title","浏览器保存 · "+name)
+        click("save")
+        expect(page.locator("dialog>div>h2")).to_contain_text("v2")
+        for key in ["title","body","tags"]:
+            click("copy:"+key)
+            expect(page.locator("#toast")).to_have_text("已复制")
+            assert page.evaluate("navigator.clipboard.readText()")==page.locator("#"+key).input_value()
+        if name=="微信":
+            click("copy:html")
+            page.wait_for_function("async()=> (await navigator.clipboard.read())[0].types.includes('text/html')")
+        for fmt in ("zip","html"):
+            with page.expect_download() as download:
+                page.locator(f'dialog a[href$="/{fmt}"]').click()
+            path=download.value.path()
+            if fmt=="zip":
+                with zipfile.ZipFile(path) as pack:
+                    pics=[p for p in pack.namelist() if p.endswith(".png")]
+                    sizes=[Image.open(io.BytesIO(pack.read(p))).size for p in pics]
+                    print(name,len(a["body"]),sizes)
+                    if name=="微信":
+                        assert sizes==[(1350,600),(1080,920)]
+                    else:
+                        assert 5<=len(pics)<=8 and set(sizes)=={(1080,1440)}
+            else:
+                assert "浏览器保存" in path.read_text(encoding="utf-8")
+        click("image:"+str(data["assets"][0]["id"]))
+        page.fill("#heading","测试标题")
+        click("redraw")
+        expect(page.locator("dialog>div>h2")).to_contain_text("v3")
+        assert read("article/"+str(aid))["assets"][0]["heading"]=="测试标题"
+        click("preview")
+        expect(page.locator(".phone")).to_contain_text("浏览器保存")
+        click("close")
+    page.set_viewport_size({"width":390,"height":844})
+    for i in range(14):
+        page.locator("#hamb").click()
+        click(f"go:{i}")
+        expect(page.locator("nav .active")).to_have_attribute("data-do",f"go:{i}")
+        assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"),("mobile",i)
+        if i==0:
+            page.wait_for_timeout(400)
+            page.screenshot(path=ART/"mobile.png")
+    assert not read()["publish_records"] and not read()["distribution_jobs"]
+    assert not errors,errors
+    ctx.close()
+    return aid
+
+
+if __name__=="__main__":
+    with tempfile.TemporaryDirectory(dir=ART) as datadir:
+        proc=start(datadir)
+        try:
+            with sync_playwright() as p:
+                b=p.chromium.launch(executable_path=shutil.which("chromium") or None)
+                aid=test_live(b)
+                b.close()
+        finally:
+            proc.terminate()
+            proc.wait(25)
+        proc=start(datadir)
+        try:
+            assert read("article/"+str(aid))["article"]["title"]=="浏览器保存 · 小红书"
+            print("Browser, network, persistence PASS")
+        finally:
+            proc.terminate()
+            proc.wait(25)

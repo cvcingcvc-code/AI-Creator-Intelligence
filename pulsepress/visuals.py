@@ -1,0 +1,118 @@
+"""Render the same layout to PNG and portable UTF-8 SVG, without a network call."""
+from functools import lru_cache
+from html import escape
+from io import BytesIO
+from pathlib import Path
+import os
+from PIL import Image, ImageDraw, ImageFont
+import db as d
+
+
+@lru_cache(48)
+def font(size,bold=False):
+    for p in [os.getenv("PULSE_FONT"),"C:/Windows/Fonts/msyhbd.ttc" if bold else "C:/Windows/Fonts/msyh.ttc",
+              "/usr/share/fonts/opentype/noto/NotoSansCJK-"+("Bold" if bold else "Regular")+".ttc",
+              "/System/Library/Fonts/PingFang.ttc", "C:/Windows/Fonts/simhei.ttf"]:
+        if p and Path(p).is_file():
+            return ImageFont.truetype(p,size,index=2 if "NotoSansCJK" in p else 0)
+    raise RuntimeError("请安装中文字体或设置 PULSE_FONT")
+
+
+def generate(aid):
+    with d.engine.begin() as c:
+        a=d.one(c,d.articles,id=aid)
+        if d.one(c,d.assets,article=aid):
+            return "已保留现有配图"
+        k=d.one(c,d.cards,topic=a["topic"])
+        e=d.one(c,d.events,id=d.one(c,d.topics,id=a["topic"])["event"])
+        diagram=("原理图",k["concept"]+"如何运作？",e["analysis"]["steps"],"流程")
+        items=[("封面",a["title"],k["concept"],"封面"),diagram]
+        if a["platform"]=="小红书":
+            items=[items[0],("动态","发生了什么？",e["title"]+"。这次从一个角度切入："+k["concept"]+"。","知识"),
+                   ("原理",k["concept"],k["explanation"],"知识"),diagram,
+                   ("实践","试试这个场景",k["sample"],"知识"),("提醒","别忽略这个细节",k["caution"]+"。","知识"),
+                   ("互动","换你来试一次",f"把{e['analysis']['check']}放在一起看。你最想验证哪一步？","知识")]
+        for i,(kind,title,content,template) in enumerate(items):
+            d.add(c,d.assets,article=aid,position=i,kind=kind,heading=title,content=content,template=template,accent="#137d84",updated=d.now())
+    return f"#{aid} 生成 {len(items)} 张"
+
+
+def render(v,platform,watermark,fmt="png"):
+    cover=v["template"]=="封面"
+    wx=platform=="微信"
+    w,h=(1350,600) if wx and cover else (1080,920 if wx else 1440)
+    accent=v["accent"]
+    navy="#152d45"
+    bg="#eef7f8"
+    img=Image.new("RGB",(w,h),bg)
+    draw=ImageDraw.Draw(img)
+    svg=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><rect width="100%" height="100%" fill="{bg}"/>']
+
+    def rect(x,y,width,height,r,color):
+        draw.rounded_rectangle((x,y,x+width,y+height),radius=r,fill=color)
+        svg.append(f'<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="{r}" fill="{color}"/>')
+
+    def put(x,y,text,size,color=navy,bold=False):
+        draw.text((x,y),text,font=font(size,bold),fill=color,anchor="lt")
+        svg.append(f'<text x="{x}" y="{y+size*.88}" font-family="Noto Sans CJK SC,Microsoft YaHei,sans-serif" font-size="{size}" font-weight="{700 if bold else 400}" fill="{color}">{escape(text)}</text>')
+
+    def block(x,y,text,size,width,height,bold=False,color=navy):
+        for n in range(size,15,-2):
+            f=font(n,bold)
+            lines=[""]
+            for ch in text:
+                if ch=="\n" or f.getlength(lines[-1]+ch)>width:
+                    lines.append("")
+                if ch!="\n":
+                    lines[-1]+=ch
+            if len(lines)*n*1.45<=height:
+                break
+        if len(lines)*n*1.45>height:
+            raise ValueError("文字超出画布，请缩短内容")
+        for i,s in enumerate(lines):
+            if s.strip():
+                put(x,y+round(i*n*1.45),s,n,color,bold)
+
+    rect(66,62,18,40,8,accent)
+    put(104,65,"AI 知识   /   "+v["kind"],32,accent,True)
+    if not wx:
+        put(w-152,65,f"{v['position']+1:02}",36,accent,True)
+    if cover:
+        block(66,162 if wx else 225,v["heading"],76 if wx else 96,812 if wx else 948,240 if wx else 446,True)
+        block(68,422 if wx else 692,v["content"],39,755 if wx else 944,95 if wx else 165,True,accent)
+        x,y=(915,113) if wx else (336,880)
+        # Offset layers of an abstract processor with four terminals.
+        for i,color in enumerate(["#bbdde5","#80bec8",accent]):
+            rect(x+i*24,y+72-i*28,288,245,50,color)
+        for i in range(3):
+            for j in range(3):
+                rect(x+108+i*64,y+56+j*62,38,38,12,"#ffffff" if i!=j else "#87e2d8")
+    else:
+        block(66,165,v["heading"],64 if wx else 78,948,156 if wx else 294,True)
+        if v["template"]=="流程":
+            steps=v["content"].split("|")
+            start=338 if wx else 495
+            gap=(h-start-118)//len(steps)
+            for i,s in enumerate(steps):
+                top=start+gap*i
+                if i:
+                    rect(135,top-42,7,50,3,accent)
+                rect(65,top,950,gap-29,26,"#ffffff")
+                rect(99,top+20,78,78,22,accent)
+                put(118,top+40,f"{i+1:02}",34,"#ffffff",True)
+                block(211,top+32,s,46,760,gap-61,True)
+        else:
+            start=332 if wx else 505
+            rect(64,start,952,h-start-153,36,"#ffffff")
+            block(112,start+57,v["content"],50,856,h-start-245)
+    rect(64,h-105,w-128,2,0,"#c9dfe5")
+    size=28
+    while font(size).getlength(watermark)>w-144:
+        size-=1
+    if watermark:
+        put(w-68-round(font(size).getlength(watermark)),h-71,watermark,size,accent)
+    if fmt=="svg":
+        return ("".join(svg)+"</svg>").encode()
+    out=BytesIO()
+    img.save(out,"PNG")
+    return out.getvalue()
