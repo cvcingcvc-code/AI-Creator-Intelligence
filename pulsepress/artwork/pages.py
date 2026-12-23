@@ -52,7 +52,7 @@ def cover_page(c, v, wx, art):
     if wx:
         title = (71, 137, 768, 231)
         subtitle = (78, 393, 742, 79)
-        c.text(v["heading"], title, 80, minimum=30, bold=True, leading=1.25, balance=True)
+        c.text(v["heading"], title, 80, minimum=30, bold=True, leading=1.25, balance=True, headline=True)
         c.rect(74, 395, 9, 71, 4, p.brand)
         c.text(v["content"], (105, subtitle[1], 715, subtitle[3]), 40, tone=p.brand, bold=True)
         if art:
@@ -62,7 +62,7 @@ def cover_page(c, v, wx, art):
             icons.draw(c, v["motif"], 858, 90, 453)
     else:
         title = (70, 178, 940, 362)
-        c.text(v["heading"], title, 119, minimum=38, bold=True, leading=1.21, balance=True)
+        c.text(v["heading"], title, 119, minimum=38, bold=True, leading=1.21, balance=True, headline=True)
         chip = min(940, round(length(v["content"], 46, True)) + 86)
         c.rect(70, 584, chip, 94, 47, p.brand)
         c.text(

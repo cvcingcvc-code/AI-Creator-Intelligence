@@ -9,7 +9,7 @@ from correlate import digest
 from writing import changes, guard, locator, news, preferences, select
 from writing.quality import bounds, requirements
 
-VERSION = "0.3.4"
+VERSION = "0.3.5"
 MODES = ("自动", "开头润色", "全文改写", "本地专题")
 
 

@@ -44,8 +44,13 @@ def clean(value, limit=MAX_SUMMARY):
     text = html.unescape(str(value or "")[:20_000])
     text = re.sub(r"(?<!!)\[([^\]\n]{1,400})\]\(https?://[^)]*\)", r"\1", text)
     text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", " ", text)
+    # A less-than sign in an upper bound (e.g. ">=0.8,<0.9") is not the start
+    # of a tag. Do not drop the rest of a sentence up to the next ">".
     text = re.sub(
-        r"(?is)<(script|style)\b[^>]*>.*?</\1>|!\[[^\]]*\]\([^)]*\)|<[^>]*>|https?://\S+", " ", text
+        r"(?is)<!--.*?-->|<(script|style)\b[^>]*>.*?(?:</\1\s*>|$)|!\[[^\]]*\]\([^)]*\)"
+        r"|</?[a-z][\w:.-]*(?:\s[^<>]*)?/?>|https?://\S+",
+        " ",
+        text,
     )
     return re.sub(r"\s+", " ", re.sub(r"[#*\[\]`]|\(\)", "", text)).strip(" -")[:limit]
 

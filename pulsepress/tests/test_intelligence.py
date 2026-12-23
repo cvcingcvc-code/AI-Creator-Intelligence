@@ -82,6 +82,16 @@ class Clustering(unittest.TestCase):
             "https://arxiv.org/abs/2612.01234v2",
         )
 
+    def test_summary_keeps_comparisons_but_removes_markup(self):
+        for text in [
+            "工具升级到版本 >=0.8.8,<0.9。检查版本 >1 的情况。",
+            "min &gt;=1, &lt;2 and size &gt; 3",
+            "duration < 2 ms and coverage > 3",
+        ]:
+            cleaned = clean("<p class='note'>" + text + "</p> <!--foo--> <style>static</style>")
+            self.assertEqual(cleaned, text.replace("&gt;", ">").replace("&lt;", "<"))
+        self.assertEqual(clean("x<br/>y <script type='text/javascript'>ignored"), "x y")
+
     def test_links_and_tag_boundaries(self):
         for url in [
             "https://localhost/a",

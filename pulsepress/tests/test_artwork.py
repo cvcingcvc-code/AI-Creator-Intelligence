@@ -65,6 +65,43 @@ class Plates(unittest.TestCase):
                         self.assert_layout(page)
                         self.assertIn("小北的AI实验室", page.result().decode())
 
+    def test_all_alternate_titles_fit_actual_cover_boxes(self):
+        for topic in writing.library().values():
+            for platform, titles in [("微信", topic.wx), ("小红书", topic.xhs)]:
+                for title in titles[1:]:
+                    with self.subTest(lesson=topic.key, title=title):
+                        cover = dict(
+                            position=0,
+                            kind="封面",
+                            template="封面",
+                            heading=title,
+                            content=topic.concept,
+                            theme="薄荷",
+                            accent="#16795c",
+                            motif=icons.motif_for(topic.key),
+                        )
+                        page = make_page(cover, platform, "小北的AI实验室", "svg")
+                        self.assert_layout(page)
+                        printed = "".join(s for _, _, s in page.boxes).replace(" ", "")
+                        self.assertIn(title.replace(" ", ""), printed)
+
+    def test_cover_prefers_breaks_at_clauses_and_keeps_manual_lines(self):
+        box = (71, 137, 768, 231)
+        options = dict(minimum=30, bold=True, leading=1.25, balance=True, headline=True)
+        for first, second in [
+            ("同一个人站在门口不动，", "AI 会把他算几次？"),
+            ("语音说的是三点半，", "AI 怎么只记住了三点？"),
+            ("AI 任务跑到一半被限流，", "点重试前先看什么？"),
+        ]:
+            size, lines = typeset(first + second, box, 80, **options)
+            self.assertGreaterEqual(size, 58)
+            self.assertEqual([s for x, y, s in lines], [first, second])
+        custom = "主动选择换行\n下一行，保留"
+        self.assertEqual([s for _, _, s in typeset(custom, box, 80, **options)[1]], custom.splitlines())
+        single = typeset("看到数字了吗？", box, 80, **options)
+        self.assertEqual(single[0], 80)
+        self.assertEqual(len(single[1]), 1)
+
     def test_mixed_width_breaks_and_escape(self):
         for title in [
             "这个窗口能记住几件事？",

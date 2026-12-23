@@ -31,6 +31,49 @@ class Pattern:
 # Named substitutions accept only fixed families and bounded version numbers.
 # No benchmark, price, unqualified performance claim or arbitrary source strings.
 RULES = {
+    "pending_chat": Pattern(
+        "OpenHands",
+        "waiting",
+        r"feat\(chat\): queue a message in the browser until the agent finishes",
+        "项目的聊天更新里有个细节。浏览器可以把一条消息先放进队列，等智能体做完眼前的工作。光凭这条说明，还看不出关掉浏览器后消息能不能留下。",
+        "这条聊天更新说，消息可以在浏览器里排队，等智能体完成手头的工作。",
+    ),
+    "simulation_tasks": Pattern(
+        "Isaac Lab",
+        "simulation",
+        r"Isaac Lab (?P<version>3\.1) builds on the 3\.0 foundation with new tools for perception, control, and policy training, bringing faster simulation, richer sensors, and more diverse tasks to robot learning—from compiled task execution to policy deployment",
+        "这版的说明把感知、控制和策略训练列在一起。前面两个环节关系到机器人能看到什么、怎样动起来，最后一个关系到它怎样学会挑动作。",
+        "项目列出了感知、控制和策略训练的新工具，关系到机器人看见什么、怎么动、怎样学着挑动作。",
+    ),
+    "core_export": Pattern(
+        "Ultralytics",
+        "edge",
+        r"Ultralytics (?P<version>8\.4\.249) adds calibrated INT8 and weight-only INT8 export for Apple Core AI, offering smaller models and faster on-device inference while documenting accuracy and compatibility trade-offs",
+        "这份说明列出了面向 Apple Core AI 的两种 INT8 模型导出选项。一种要先做校准，另一种只量化权重。精度与兼容性仍要对照具体设备检查。",
+        "项目为 Apple Core AI 增加了两种 INT8 导出选项，同时提醒要考虑精度和兼容性。",
+    ),
+    "crossings": Pattern(
+        "Supervision",
+        "crossing",
+        r"LineZone counts only real crossings: touching the line adds nothing",
+        "这份修复说明专门区分了“碰到”和“穿过”。按项目的说法，LineZone 遇到只触线、没有穿过去的目标，不增加计数。",
+        "这次修复涉及 LineZone 的计数规则。按项目说明，碰到线又折返，不计一次穿过。",
+    ),
+    "short_tail": Pattern(
+        "FunASR",
+        "streaming",
+        r"The standalone Python ONNX runtime now handles short streaming tails and long recordings more reliably\. The main funasr package and model weights are unchanged",
+        "改动落在单独安装的 Python ONNX 运行组件上，涉及流式音频的短尾段和长录音。项目写明，主程序包和模型权重都没变。",
+        "项目把短尾段和长录音的处理改动放在独立运行组件里，主程序包和模型权重都没变。",
+    ),
+    "page_render": Pattern(
+        "MinerU",
+        "pixels",
+        r"小尺寸 PDF 渲染。默认 200 DPI 下，如果常规放大后页面长边仍不足 1600 像素，MinerU 会根据矢量内容或整页扫描图的实际分辨率，将符合条件的页面等比放大到长边 1600 像素。已达标页面的分辨率和 Flash 的解析路径保持不变",
+        "按项目说明，在默认 200 DPI 下，常规放大后长边还不到 1600 像素的页面，要结合矢量内容或整页扫描图的实际分辨率来判断。符合条件才等比放大到长边 1600 像素。已达标页面的分辨率和 Flash 解析路径都没变。",
+        "项目调整了部分小页面的渲染。在默认 200 DPI 下，常规放大后长边仍不足 1600 像素的页面，还要符合条件才会继续放大。Flash 解析路径不变。",
+        end=r"(?=。(?:\s|$))",
+    ),
     "context_default": Pattern(
         "Claude Code",
         "context",
@@ -163,7 +206,9 @@ def consistent(name, ref, text):
     if name == "context_default":
         alias = f"claude-{text['family'].lower()}-{text['ver'].replace('.', '-')}"
         return f"({alias})" in text[0] and not text["size"].startswith("0")
-    if name == "ocr_pipeline":
+    if name == "simulation_tasks":
+        return (ref.get("version") or "").removeprefix("v") == text["version"] + ".0"
+    if name in {"ocr_pipeline", "core_export"}:
         return (ref.get("version") or "").removeprefix("v") == text["version"]
     return True
 
@@ -201,12 +246,12 @@ def passages(ref, body, checked):
             continue
         quote = m["clause"]
         at = abstract.find(quote)
-        if at < 0 or abstract.count(quote) != 1:
+        if at < 0 or abstract.count(quote) != 1 or body.count(quote) != 1:
             continue
         # Decline ambiguous or contradicted contexts even when one line matches.
         before = abstract[:at].rsplit(". ", 1)[-1].rsplit(" - ", 1)[-1][-88:]
         prior = body[: m.start()].rstrip().splitlines()
-        after = body[m.end() : m.end() + 300].lstrip(" .\n\t")
+        after = body[m.end() : m.end() + 300].lstrip(" .。\n\t")
         following = body[m.end() : m.end() + 500].partition("\n")[2].lstrip()
         if (
             QUALIFIER.search(before)

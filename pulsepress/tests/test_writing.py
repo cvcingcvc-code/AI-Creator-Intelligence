@@ -110,6 +110,28 @@ class AdditionalAngles(unittest.TestCase):
                 writing.select(ref | dict(excerpt="Bug fixes and reliability improvements")).anchor
             )
 
+    def test_industry_angles_require_specific_material_and_distinct_examples(self):
+        for key, term, example in (
+            ("edge", "edge deployment", "包裹"),
+            ("pixels", "小尺寸 PDF 渲染", "柠檬茶"),
+            ("crossing", "LineZone counts", "玩具车"),
+            ("simulation", "tasks to robot learning", "纸杯"),
+            ("streaming", "short streaming tails", "三点半"),
+            ("waiting", "queue a message in the browser until the agent finishes", "按姓氏"),
+        ):
+            with self.subTest(key=key):
+                ref = dict(
+                    name="测试资料", channel="项目发布", version="v1.0", excerpt=term, title="测试更新"
+                )
+                signal = writing.select(ref)
+                self.assertEqual((signal.lesson.key, signal.anchor), (key, term))
+                self.assertFalse(writing.select(ref | {"excerpt": "General bug fixes"}).anchor)
+                for platform in ("微信", "小红书"):
+                    draft = signal.lesson.write(ref, platform, signal)
+                    self.assertFalse(quality.requirements(draft, platform))
+                    self.assertIn(example, draft["body"])
+                    self.assertIn(writing.news(ref, signal, platform == "小红书"), draft["body"])
+
     def test_multiple_choices_stay_attached_to_their_source(self):
         ref = dict(
             name="Sample", title="Model routing for agents", excerpt="Build an agent session budget warning"

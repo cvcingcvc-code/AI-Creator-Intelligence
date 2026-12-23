@@ -3,14 +3,18 @@
 MOTIFS = {
     "材料": {"context", "guide_study", "ocr", "tokens", "structure"},
     "连接": {"mcp", "tools", "workflow", "experts", "roles", "graph", "routing", "trace"},
-    "声音": {"speech", "turns", "diarization"},
+    "声音": {"speech", "turns", "diarization", "streaming"},
     "检索": {"retrieval", "index"},
     "算力": {"local", "quantization", "serving", "adapter", "paging"},
     "时间": {"reasoning", "limits", "budget"},
     "检查": {"evaluation", "guide_claim", "permissions", "reflection"},
     "命令": {"shell"},
     "画面": {"vision"},
-    "对话": set(),
+    "机器人": {"simulation"},
+    "像素": {"pixels"},
+    "镜头": {"edge"},
+    "轨迹": {"crossing"},
+    "对话": {"waiting"},
 }
 
 
@@ -127,6 +131,59 @@ def draw(canvas, kind, x, y, width):
         dot(344, 261, 60, brand, ink, 5)
         tick(344, 261, p.inverse)
         star(319, 46, 25)
+    elif kind == "机器人":
+        # Tabletop training scene with a gripper, joints and an empty cup.
+        path([(33, 301), (408, 301)], ink, 6)
+        box(54, 249, 130, 50, 14, card, ink, 6)
+        box(78, 223, 82, 46, 15, brand, ink, 6)
+        for color, weight in ((ink, 59), (p.mid, 46)):
+            path([(119, 222), (78, 116), (209, 51), (316, 119)], color, weight)
+        for a, b in [(119, 222), (78, 116), (209, 51), (316, 119)]:
+            dot(a, b, 29, card, ink, 6)
+            dot(a, b, 12, brand)
+        path([(316, 148), (316, 171)], ink, 11)
+        path([(263, 231), (263, 186), (286, 169), (346, 169), (369, 186), (369, 231)], ink, 11)
+        path([(275, 206), (287, 296), (345, 296), (357, 206), (275, 206)], ink, 5, brand)
+        box(271, 202, 90, 15, 6, card, ink, 4)
+        star(315, 252, 18, p.inverse)
+        star(382, 75, 26)
+    elif kind == "像素":
+        box(85, 54, 272, 262, 22, p.mid)
+        box(66, 36, 272, 262, 22, card, ink, 6)
+        for i in range(5):
+            for j in range(5):
+                accent = (i in (0, 4) and j != 0) or (i in (1, 2, 3) and j in (0, 2))
+                box(90 + i * 43, 63 + j * 43, 38, 38, 5, brand if accent else base)
+        dot(295, 213, 14, pop, ink, 4)
+        glass(299, 222)
+        star(379, 70, 25)
+    elif kind == "镜头":
+        box(52, 112, 341, 185, 42, p.mid)
+        box(38, 98, 341, 185, 42, card, ink, 6)
+        box(58, 119, 299, 143, 29, brand, ink, 4)
+        dot(207, 190, 100, card, ink, 7)
+        dot(207, 190, 76, base, brand, 5)
+        dot(207, 190, 49, ink)
+        dot(227, 174, 20, p.inverse)
+        dot(183, 205, 11, pop)
+        dot(318, 148, 10, pop, ink, 3)
+        for offset in (0, 24):
+            path([(327 - offset, 68), (346, 72 + offset), (365, 88 + offset)], brand, 7)
+        star(85, 64, 26)
+    elif kind == "轨迹":
+        window(26, 36, 372, 269, card)
+        # An observation crosses the marked segment, then travels to the right.
+        box(55, 111, 314, 170, 19, base)
+        for start in (115, 148, 181, 214, 247):
+            path([(214, start), (214, start + 17)], ink, 5)
+        points = [(82, 245), (149, 196), (214, 189), (276, 158), (321, 159)]
+        path(points, brand, 9)
+        for a, b in points[:-1]:
+            dot(a, b, 12, card, brand, 5)
+        dot(214, 189, 15, pop, ink, 4)
+        path([(309, 134), (337, 159), (309, 184)], brand, 10)
+        dot(349, 268, 47, brand, ink, 5)
+        tick(349, 268, p.inverse)
     elif kind == "画面":
         window(29, 50, 350, 240, card)
         box(53, 122, 300, 144, 13, base)

@@ -103,6 +103,31 @@ class Literal(unittest.TestCase):
         self.assertTrue(confirmed(ref, "draft another block by @demo in #123\n" + phrase)["passages"])
         self.assertFalse(confirmed(ref, "Draft release\n" + phrase)["passages"])
 
+    def test_industry_clauses_require_both_scopes_and_no_retraction(self):
+        for key, lesson, punctuation, detail in [
+            ("short_tail", "streaming", ".", "模型权重"),
+            ("page_render", "pixels", "。", "符合条件"),
+            ("crossings", "crossing", ".", "穿过"),
+        ]:
+            rule = changes.RULES[key]
+            phrase = rule.phrase.replace(r"\.", ".") + punctuation
+            ref = example(rule.project, text=phrase)
+            note = confirmed(ref, phrase)
+            angle = writing.select(note)
+            self.assertEqual(angle.lesson.key, lesson)
+            change = changes.detail(note, angle)
+            self.assertEqual(change["key"], key)
+            for section in ("long", "short"):
+                self.assertIn(detail, change[section])
+            for body in [
+                phrase + "\n" + phrase,
+                phrase + " 更正，资料已经撤回。",
+                phrase + "\nThis has been reverted.",
+                "Proposed changes\n" + phrase,
+                phrase[:-12],
+            ]:
+                self.assertFalse(confirmed(ref, body)["passages"], body)
+
     def test_registry(self):
         keys = {l.key for l in writing.library().values()}
         for item in changes.RULES.values():
