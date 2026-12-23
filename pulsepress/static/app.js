@@ -194,7 +194,8 @@ function trend() {
     new Date(Date.parse(S.now.slice(0, 10)) - (6 - i) * 86400000).toISOString().slice(0, 10),
   );
   const values = days.map((day) => S.intelligence.days[day] || 0);
-  return `<div class="spread">${days.map((day, i) => `<div class="grow"><small>${day.slice(5)}</small><h3>${values[i]}</h3><div class="bar"><i style="width:${(100 * values[i]) / Math.max(...values, 1)}%"></i></div></div>`).join("")}</div>`;
+  const peak = Math.max(1, ...values);
+  return `<div class="weekBars" aria-label="近七天每日入库事件"><div class="gridLines"></div>${days.map((day, i) => `<div class="dayBar" title="${day} 入库 ${values[i]} 个事件"><b>${values[i]}</b><i style="height:${(values[i] * 100) / peak}%"></i><small>${day.slice(5)}</small></div>`).join("")}</div>`;
 }
 function schedulePanel() {
   const { checked, upcoming, recovery, sqlite } = S.scheduling;
@@ -294,6 +295,7 @@ function view() {
     case 2:
       return (
         `<div class="cols">${panel("主要行业分布", distribution())}${panel("新增趋势", trend() + sub("仅统计入库事件。版本互动不能代表公众态度，暂无足够样本。"))}</div>` +
+        activityPanel() +
         panel(
           "影响与风险 · 编辑推断",
           S.ranked
@@ -412,6 +414,7 @@ async function refresh() {
   S = await api("state?compact=true");
   if (page === 1 && radarTab === "事件") await loadRadar();
   if (page === 10) await fetchLibrary();
+  if (page === 2) await loadActivity();
   render();
   if (S.agent_runs.some(inProgress)) watch();
 }
@@ -423,13 +426,21 @@ async function watch() {
       await new Promise((r) => setTimeout(r, 1400));
       S = await api("state?compact=true");
       if (page === 10 && !modal.open && indexSummary?.job && inProgress(indexSummary.job)) await refreshIndex();
-      if (page !== 13 && !modal.open && page !== 1 && page !== 10) render();
+      if (![1, 2, 10, 13].includes(page) && !modal.open) render();
     }
     if (page === 1 && !modal.open) {
       if (radarTab === "事件") await loadRadar();
       else render();
     }
     if (page === 10 && !modal.open) await refreshIndex();
+    if (page === 2 && !modal.open) {
+      const pendingQuery = $("#activitySearch")?.value;
+      await loadActivity();
+      if (page === 2) {
+        render();
+        if (pendingQuery !== undefined) $("#activitySearch").value = pendingQuery;
+      }
+    }
     const last = S.agent_runs[0];
     toast(last?.error || last?.kind + "已完成");
   } catch (e) {
@@ -452,6 +463,7 @@ async function topic(id) {
     score,
     citations,
     change,
+    activity,
     note,
     note_stale,
     card,
@@ -472,6 +484,13 @@ async function topic(id) {
       tag(t.score + " / 100"),
     ) +
       anglePanel(id, angles, citations[0]) +
+      (activity?.length
+        ? panel(
+            "公开互动记录 · 近 30 天",
+            activity.map((x) => activityLine(x, 30, true)).join("") +
+              sub("仅反映这个版本或讨论串的累计计数。暂无足够样本判断公众态度。"),
+          )
+        : "") +
       (change ? panel("当前研究中的改动", sub(change.long) + releaseQuote(change)) : "") +
       comparisonPanel(note?.evidence[0]?.comparisons, e.analysis.model_peers, note_stale) +
       `<div class="cols topicDetails">${panel("评分依据", score.parts.map((p) => row(`<div class="spread"><b>${esc(p.label)}</b>${p.score} / ${p.max}</div><div class="bar"><i style="width:${(100 * p.score) / (p.max || 1)}%"></i></div>${sub(p.reason)}`)).join(""))}
@@ -484,7 +503,8 @@ async function topic(id) {
      企业与机构: e.analysis.owners?.join("、") || "缺少直接出处",
      技术切入点: e.analysis.technology,
      选题依据: e.analysis.selection?.basis || "原有选题，重新分析后可见",
-     关注证据: e.analysis.attention,
+     关注证据:
+       e.analysis.attention === "数据不足" ? "数据不足 · 没有 7 天内可用于计分的公开读数" : e.analysis.attention,
      公众观点: e.analysis.sentiment,
      潜在风险: e.analysis.reasoning,
      创作建议: e.analysis.platform,
@@ -627,8 +647,21 @@ async function action(code) {
     case "menu":
       document.body.classList.toggle("menu");
       break;
+    case "activityPage":
+      await loadActivity(currentActivity(+x));
+      break;
+    case "activityReset":
+      await loadActivity(activityDefault());
+      if (page === 2) render();
+      break;
+    case "measure":
+      await measure(x, y);
+      break;
     case "go":
       page = +x;
+      activityFilter = activityDefault();
+      board = null;
+      activityRef++;
       resetLibrary();
       filter = "";
       radarFilter = radarDefault();
@@ -1051,6 +1084,8 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.target.id === "query" && e.key === "Enter") action("search").catch((e) => toast(e.message));
+  if (e.target.id === "activitySearch" && e.key === "Enter" && !e.isComposing)
+    action("activityPage:1").catch((e) => toast(e.message));
 });
 modal.addEventListener("cancel", (e) => {
   e.preventDefault();

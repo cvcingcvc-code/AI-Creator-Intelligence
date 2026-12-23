@@ -1788,3 +1788,168 @@ input[type="file"] {
   font-size: 14px;
   margin: 7px 0;
 }
+
+/* Public item counters */
+.reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 16px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.reading strong {
+  font-size: 18px;
+  margin-right: 6px;
+}
+.reading button.title,
+.reading b {
+  overflow-wrap: anywhere;
+}
+.reading small,
+.observed small {
+  color: var(--muted);
+}
+#activityControls .actions {
+  margin-bottom: 10px;
+}
+#activityControls select {
+  max-width: 100%;
+}
+.measureStats,
+.buckets {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.measureStats {
+  color: var(--muted);
+  margin: 16px 0 6px;
+  gap: 20px;
+}
+.measureStats b {
+  color: var(--fg);
+  font-size: 18px;
+  margin-left: 5px;
+}
+.buckets {
+  margin: 9px 0;
+}
+.buckets span {
+  background: var(--bg);
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.observed {
+  position: relative;
+  padding-left: clamp(34px, 4vw, 68px);
+}
+.observed small {
+  position: absolute;
+  transform: translateY(-50%);
+  font-variant-numeric: tabular-nums;
+  left: 0;
+}
+.observed small:first-child {
+  top: 13.33%;
+}
+.observed small:last-child {
+  top: 89.17%;
+}
+.observed svg {
+  display: block;
+  width: 100%;
+  fill: var(--blue);
+}
+.sampleRead summary {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 760px) {
+  .reading {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
+  }
+  .reading > div:first-child {
+    grid-column: 1/-1;
+  }
+  .measureStats {
+    gap: 8px 12px;
+  }
+  .measureStats b {
+    font-size: 15px;
+    margin: 0;
+  }
+  #activityControls select {
+    width: calc(50% - 6px);
+    min-width: 0;
+  }
+  #activitySearch {
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+}
+.weekBars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  height: 140px;
+  position: relative;
+  margin: 48px 0 42px;
+}
+.gridLines {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--line) 0,
+    var(--line) 1px,
+    transparent 1px,
+    transparent 25%
+  );
+  border-bottom: 1px solid var(--line);
+}
+.dayBar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-direction: column;
+}
+.dayBar small {
+  position: absolute;
+  top: calc(100% + 6px);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.dayBar b {
+  position: relative;
+  display: block;
+  font-size: 13px;
+  margin-bottom: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.dayBar i {
+  flex-shrink: 0;
+  display: block;
+  background: var(--blue);
+  opacity: 0.55;
+  width: 45%;
+  max-width: 38px;
+  border-radius: 5px 5px 0 0;
+}
+.dayBar:last-child i {
+  opacity: 1;
+}
+@media (max-width: 440px) {
+  .dayBar small {
+    font-size: 10px;
+  }
+  .dayBar b {
+    font-size: 11px;
+  }
+  .weekBars {
+    height: 100px;
+  }
+}

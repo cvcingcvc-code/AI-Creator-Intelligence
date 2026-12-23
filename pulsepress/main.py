@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, model_validator
 
+import activity
 import angles
 import archive
 import collection_history as batches
@@ -219,6 +220,34 @@ def get_radar(
         return radar.matches(c, q, industry, category, source, days, evidence, order, page, angle)
 
 
+@app.get("/api/activity")
+def activity_board(
+    kind: Literal["github", "hn"] = "github",
+    days: Literal["1", "7", "30"] = "7",
+    direction: Literal["", "增加", "减少", "持平", "单次"] = "",
+    industry: str = Query("", max_length=80),
+    q: str = Query("", max_length=160),
+    page: int = Query(1, ge=1),
+):
+    with d.engine.connect() as c:
+        return activity.overview(c, kind, int(days), direction, industry, q, page)
+
+
+@app.get("/api/activity/{identifier}")
+def activity_history(
+    identifier: int,
+    days: Literal["1", "7", "30"] = "7",
+    page: int = Query(1, ge=1),
+    until: int = Query(0, ge=0, le=4102444800),
+):
+    end = datetime.fromtimestamp(until, d.TZ) if until else None
+    with d.engine.connect() as c:
+        result = activity.history(c, identifier, int(days), page, end)
+        if not result:
+            raise HTTPException(404, "所选时段没有这条互动记录，请刷新列表")
+        return result
+
+
 @app.get("/api/collections")
 def collection_history(page: int = 1, scope: str = "全部"):
     with d.engine.connect() as c:
@@ -289,6 +318,7 @@ def get_topic(tid: int):
             original = note["evidence"][0]
             change = changes.detail(original, select(original, card["concept"]))
         return dict(
+            activity=list(activity.summary(c, activity.period(30), event=t["event"])),
             change=change,
             angles=angles.inspect(c, tid, refs, card),
             related=related,

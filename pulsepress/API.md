@@ -84,3 +84,7 @@ GET /api/schedule 是调度状态的只读接口，返回当前计划接下来�
 `GET /api/source-access` 只读取最初 13 个内置订阅的最近两条检测。items 的 latest 和 previous 区分首选结果、备用状态码和合格数量。recovered 只统计本次 HTTP 200 且有合格主地址条目、上次主地址没有合格结果的已启用订阅。未检测的订阅不计入 no_data。proxy_hosts 是最近一轮明确收到代理 403 的内置域名去重列表，可能含备用。服务端不据此变更权限。复测沿用 `POST /api/run` 的「原有订阅复测」。
 
 GET `/api/topic/{tid}` 的可空 `change` 仅代表当前有效研究和当前角度能对上的发布原句。`key` 为规则名，`quote` 为必要原文，`checked` 为北京时间，`long`、`short` 是两种平台转述。GET `/api/article/{id}` 的 `generation.context.change` 在有可用原句时保存前三项。该稿消息句使用 `generation.context.fact`，查阅历史稿时不用当前研究覆盖。
+
+GET `/api/activity` 可传 `kind=github|hn`、`days=1|7|30`、`direction=增加|减少|持平|单次`、`q`、`industry` 和 `page`。默认按近 7 天的 GitHub 读数查询。一次返回 8 条，`stats` 是筛选方向前各类条目数，`delta` 为所选时间内末值减首值。单一采集时刻的差值为 null。GET `/api/topic/{tid}` 的 `activity` 返回该选题最近 30 天的各条记录。
+
+GET `/api/activity/{id}?days=7&until=…&page=1` 使用列表末次读数 ID 和条目中的 `until`（Unix 秒）锁定查询范围，时间跨度与列表一致。每页至多 24 次读数，含采集时间、可核对的分项、评论数与可选批次号。分项缺失时返回 null。查询本身不联网。

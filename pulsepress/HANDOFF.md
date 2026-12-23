@@ -73,3 +73,7 @@ catalog 中 ARTICLE_HOSTS 存放经核查的文章域名，SIBLING_FEEDS 是同�
 `writing/changes.py` 的每条规则绑定项目、科普角度、原文边界和两个中文版本。用 `tests/test_changes.py` 覆盖否定、版本、日期、证据变动和旧稿。联网入口见 WRITING.md。新增句式先找可访问的一手材料，只保留必要片段，补否定样例。不要把同源核对计入交叉验证。
 
 `python tests/browser_preferences.py` 延迟设置回包和上传响应，确认未提交的文字和文件留在当前页面且平台、标题类型能落库。改动页面重绘时保留当前导入控件及焦点，无需将参考内容写入浏览器存储。
+
+### 公开计数
+
+从 011 升级到 012 前先备份。旧库不会从最新值推算早期读数。`tests/test_activity.py` 使用合成数据，重点检查别名、异时撤回、同秒采样、缓存、窗口、讨论串及事务回滚。运行 `python tests/browser_activity.py` 在隔离库做三轮真实 GitHub 读取，检查浏览器筛选、分页与下钻。受限网络下 Hacker News 的真实计数未联调。

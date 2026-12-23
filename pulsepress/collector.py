@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import httpx
 
+import activity
 import channels
 import collection_history as batches
 import db as d
@@ -273,7 +274,7 @@ def record(c, store, batch, source, values, error, policy):
     if state == "无匹配":
         reason = "条目被筛选" if values else "没有符合条件的条目"
     report["policy"] = policy
-    d.add(
+    check_id = d.add(
         c,
         d.source_checks,
         source=source["id"],
@@ -290,6 +291,8 @@ def record(c, store, batch, source, values, error, policy):
         repeated=len(rows) - added,
         details=report,
     )
+    if code == "ok" and not error and rows:
+        activity.save(c, check_id, rows)
     d.edit(c, d.sources, source["id"], status=state, checked=d.now(), count=count, error=reason)
     return state, added, len(rows) - added
 

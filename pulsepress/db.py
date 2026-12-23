@@ -233,3 +233,18 @@ angle_history = table(
     "topic:@topics lesson concept field anchor reference:@item_observations fingerprint",
 )
 sa.Index("ix_topic_angle_history", angle_history.c.topic, angle_history.c.id)
+
+# Each point is tied to both a source response and the exact platform object.
+# Never manufacture a baseline by copying an earlier raw_items.heat.
+activity_samples = table(
+    "activity_samples",
+    "check_id:@source_checks observation:@item_observations kind target url value:i breakdown:j comments:i",
+    "check_id target",
+)
+sa.Index("ix_activity_window", activity_samples.c.kind, activity_samples.c.created)
+sa.Index(
+    "ix_activity_series",
+    activity_samples.c.observation,
+    activity_samples.c.target,
+    activity_samples.c.created,
+)

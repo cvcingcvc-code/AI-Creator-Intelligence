@@ -13,6 +13,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 import feedparser
 
+import activity
 from catalog import ORIGINAL_FEEDS, RAW, Source, lead_source
 from webread import Reader, ReadError, article_url
 
@@ -151,13 +152,20 @@ def github(s, doc):
         ):
             continue
         tag = v["tag_name"]
+        total, parts = activity.reactions(v.get("reactions"))
         yield Entry(
             f"{s.name} 发布 {tag}",
             url,
             v["published_at"],
             clean(v.get("body") or v.get("name")),
-            (v.get("reactions") or {}).get("total_count"),
-            {"version": tag, "prerelease": bool(v.get("prerelease")), "metric": "GitHub 版本表态数"},
+            total,
+            dict(
+                version=tag,
+                prerelease=bool(v.get("prerelease")),
+                metric=activity.METRICS["github"],
+                release_id=v.get("id") if type(v.get("id")) is int else None,
+                reactions=parts,
+            ),
         )
 
 
@@ -205,7 +213,7 @@ def hacker_news(doc):
             v["created_at"],
             clean(v.get("story_text") or v["title"]),
             v.get("points"),
-            {"metric": "Hacker News 积分", "via": thread, "comments": v.get("num_comments")},
+            {"metric": activity.METRICS["hn"], "via": thread, "comments": v.get("num_comments")},
         )
 
 

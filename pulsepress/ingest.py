@@ -7,6 +7,7 @@ from functools import lru_cache
 
 import sqlalchemy as sa
 
+import activity
 import db as d
 from catalog import ORIGINAL_FEEDS, describe, lead_source
 from channels import Entry
@@ -306,4 +307,7 @@ class Store:
                 channel=spec.attribution,
                 details=details,
             )
-        return dict(added=added, url=url, published=published, hint=hint)
+        point = activity.measurement(spec, url, details)
+        if point:
+            point["observation"] = self.by_evidence[key]
+        return dict(added=added, url=url, published=published, hint=hint, point=point)

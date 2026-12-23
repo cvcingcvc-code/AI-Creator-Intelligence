@@ -41,11 +41,18 @@ def recency(ref, clock):
     return cap * max(0, 1 - age / 21), context + f" · 非原始发布日期，权重上限 {cap:.0%}", age
 
 
-def attention(refs):
+def attention(refs, clock):
+    """Only recent platform readings count. No bonus for polling or apparent sentiment."""
     signals = []
     for ref in refs:
         val = ref["heat"]
-        if not isinstance(val, int) or val < 0:
+        if type(val) is not int or not 0 <= val < 2**31:
+            continue
+        try:
+            age = (clock - datetime.fromisoformat(ref["observed"])).total_seconds()
+        except (TypeError, ValueError, OverflowError, KeyError):
+            continue
+        if age < 0 or age > 7 * 86400:
             continue
         if ref["kind"] == "github" and ref["metric"] == "GitHub 版本表态数":
             label = "GitHub 版本表态"
@@ -56,7 +63,12 @@ def attention(refs):
         else:
             continue
         score = min(1, math.log1p(val) / math.log1p(base))
-        signals.append((score, f"{label} {val} · 对数计分，{base} 封顶", ref))
+        if age > 2 * 86400:
+            score *= 0.5
+            freshness = "超过 48 小时，按一半计"
+        else:
+            freshness = "48 小时内读取"
+        signals.append((score, f"{label} {val} · 对数计分，{base} 封顶 · {freshness}", ref))
     if not signals:
         return 0, "数据不足", []
     signals.sort(key=lambda x: -x[0])
@@ -83,7 +95,7 @@ def evaluate(refs, lesson, weights, follows, votes, written, previous, parent, c
     text = " ".join(r["title"] + " " + r["excerpt"] for r in refs[:5])
     matched = [term for term in follows if term_rx(norm(term)).search(norm(text))]
     freshness, date_reason, age = recency(lead, clock)
-    attention_score, interest, signals = attention(refs)
+    attention_score, interest, signals = attention(refs, clock)
     preview = release_info(lead)
     summary = lead["excerpt"]
     informative = summary != lead["title"] and len(summary) >= 40
