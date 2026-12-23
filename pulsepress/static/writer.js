@@ -50,6 +50,7 @@ function generationCard(data) {
       <div><b>创作记录</b>${sub("专题规则 " + g.recipe + " · " + info.mode + " · " + record)}
         ${callLine(info.call)}
         ${info.issues.length ? row("<b>保留本地稿的原因</b>" + sub(info.issues.join("、"))) : ""}
+        ${ctx.style ? sub(`偏好 v${ctx.style.rev} · ${ctx.style.title} · ${ctx.style.paragraph} · ${ctx.style.theme}${ctx.style.guide ? " · 含平台措辞偏好" : ""}`) + ctx.style.match.map(sub).join("") : ""}
         ${sub("参考 " + ctx.style_count + " 份个人写作统计。消息句由程序保留，仍须核对原文。")}
       </div></div>
       ${row("<b>教学练习</b>" + sub(ctx.exercise))}

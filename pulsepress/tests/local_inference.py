@@ -93,6 +93,24 @@ def author(b, model):
     with page.expect_response("**/api/config"):
         click("config")
     expect(page.locator("#modelSection")).to_contain_text("可请求")
+    # Never use a real creator's work in this test. The original must stay outside the prompts.
+    expect(page.locator("#tokens")).to_have_value("100000")
+    page.select_option("#sampleKind", "标题")
+    page.select_option("#samplePlatform", "微信")
+    page.fill("#styleName", "测试偏好")
+    page.fill("#styleText", "一枚模拟的蓝色扣子\n只保留数字\n留一行核对\n另存一份")
+    click("style")
+    expect(page.locator("#styleSamples")).to_contain_text("测试偏好")
+    click("preferences:微信")
+    expect(page.locator("#prefResult img")).to_be_visible()
+    page.select_option("#prefTheme", "晴空")
+    page.select_option("#prefTitle", "跟随参考")
+    page.select_option("#prefBlock", "短段落")
+    page.fill("#prefGuide", "从一个具体的问题入手")
+    click("ruleSave")
+    expect(page.locator("dialog h2").first).to_contain_text("v1")
+    expect(page.locator("#prefResult img")).to_be_visible()
+    click("close")
     click("go:0")
     click("run:今日工作流")
     wait_for_run("今日工作流")
@@ -105,6 +123,11 @@ def author(b, model):
         article = read(f"article/{aid}")
         origin = article["generation"]
         assert origin["context"]["fact"] in a["body"] and a["fact_check"] == "待核验"
+        wx = a["platform"] == "微信"
+        assert origin["context"]["style_count"] == int(wx)
+        assert origin["context"]["style"]["rev"] == int(wx)
+        assert {v["theme"] for v in article["assets"]} == ({"晴空"} if wx else {"薄荷"})
+        assert "一枚模拟的蓝色扣子" not in str(article) and "从一个具体的问题入手" not in str(article)
         assert article["review"]["result"]["model"] == model
         assert origin["checks"]["call"]["model"] == model
         click(f"edit:{aid}")

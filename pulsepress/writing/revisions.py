@@ -285,7 +285,7 @@ def propose(data: Paragraph):
         original = production.origin(c, article) if article else None
         context = original["context"] if original else {}
         cfg = d.config(c)
-        instruction, stats = production.voice(c, cfg)
+        instruction, stats, _, _ = production.voice(c, cfg, article["platform"] if article else "微信")
         ep = providers.selection(c, "TEXT")
     text = data.body
     if protected(text, context.get("fact")):
@@ -313,7 +313,7 @@ def propose(data: Paragraph):
                 task += " 可用的虚构练习为 " + context["exercise"]
             task += " 写作偏好只用于调整措辞。" + instruction
             if stats:
-                task += " 参考句长 " + str([i["平均句长"] for i in stats])
+                task += " 参考句长 " + str(stats[0]["典型句长"])
             candidate = models.call(
                 "TEXT",
                 text,

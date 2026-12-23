@@ -257,7 +257,7 @@ async function copyLayout(a) {
   toast("已复制图文排版，请在公众号后台核对图片是否保留");
 }
 window.addEventListener("beforeunload", (e) => {
-  if (modal.open && editorPending()) {
+  if (modal.open && (editorPending() || stylePending())) {
     e.preventDefault();
     e.returnValue = "";
   }

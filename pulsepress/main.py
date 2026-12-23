@@ -30,10 +30,11 @@ import optimizer
 import providers
 import radar
 import semantics
+import style_api
 import verification
 import visuals
 import wechat
-from writing import production, revisions
+from writing import preferences, production, revisions
 
 
 @asynccontextmanager
@@ -54,6 +55,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="北辰智能内容引擎", lifespan=lifespan)
+app.include_router(style_api.router)
 app.mount("/static", StaticFiles(directory=d.ROOT / "static"), name="static")
 
 
@@ -171,10 +173,7 @@ def state(compact: bool = False):
                 n["evidence"] = [{k: n["evidence"][0][k] for k in ("name", "status")}]
                 n.pop("findings", None)
         sources = monitor.metadata(c)
-        profiles = [
-            dict(id=v["id"], name=v["name"], prefs=v["prefs"])
-            for v in d.rows(c, d.styles, order=d.styles.c.id.desc(), limit=30)
-        ]
+        profiles = preferences.profiles(c, size=30)["items"]
         return dict(
             **data,
             counts=counts,
@@ -840,54 +839,6 @@ def semantic(p: SemanticRequest):
     return semantics.lookup(
         info, target=p.target, allow_remote=p.allow_remote, request_id=p.request_id, enrich=p.enrich
     )
-
-
-class Style(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    content: str = Field(min_length=1, max_length=50000)
-
-
-@app.post("/api/style")
-def style(p: Style):
-    sentences = [s for s in re.split("[。！？\n]+", p.content) if s.strip()]
-    prefs = {
-        "平均句长": round(sum(map(len, sentences)) / max(len(sentences), 1)),
-        "问句数": p.content.count("？"),
-        "分段数": len(p.content.splitlines()),
-        "使用小标题": "## " in p.content,
-    }
-    with d.engine.begin() as c:
-        d.add(c, d.styles, name=p.name, content=p.content, prefs=prefs)
-    return {"message": "已保存参考内容，模型只使用统计偏好"}
-
-
-@app.post("/api/style/image")
-async def reference(request: Request):
-    import uuid
-    from io import BytesIO
-
-    from PIL import Image
-
-    data = bytearray()
-    async for chunk in request.stream():
-        data.extend(chunk)
-        if len(data) > 6000000:
-            raise ValueError("参考图片限制为 6 MB")
-    filename = uuid.uuid4().hex + ".png"
-    try:
-        with Image.open(BytesIO(data), formats=["PNG", "JPEG"]) as im:
-            if max(im.size) > 4096:
-                raise ValueError()
-            rgb = im.convert("RGB")
-            rgb.thumbnail((1080, 1440))
-            rgb.save(d.DATA / filename)
-            pixels = rgb.resize((48, 48)).quantize(4).convert("RGB").getcolors()
-            palette = ["#%02x%02x%02x" % col for count, col in sorted(pixels, reverse=True)]
-    except Exception as ex:
-        raise ValueError("仅接受 4096 像素以内的 JPEG 或 PNG") from ex
-    with d.engine.begin() as c:
-        d.add(c, d.styles, name="图片参考", content=filename, prefs={"配色": palette})
-    return {"message": "参考图已保存，已提取主色"}
 
 
 @app.post("/api/background/{vid}")

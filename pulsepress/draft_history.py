@@ -3,7 +3,6 @@
 import re
 
 import db as d
-from writing import revisions
 
 FIELDS = {"title": "标题", "intro": "摘要", "body": "正文", "tags": "标签", "comment": "首评"}
 VISUAL_FIELDS = {
@@ -150,6 +149,8 @@ def image(c, aid, rev, vid):
 
 
 def compare(c, a, target):
+    from writing import revisions
+
     old, view = lookup(c, a["id"], target)
     changes = []
     for field, label in FIELDS.items():

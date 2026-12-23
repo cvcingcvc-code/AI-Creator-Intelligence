@@ -509,8 +509,8 @@ async function action(code) {
   const [key, x, y] = code.split(":"),
     a = editing?.article;
   if (
-    editorPending() &&
-    ["edit", "image", "version", "close"].includes(key) &&
+    (editorPending() || stylePending()) &&
+    ["edit", "image", "version", "close", "sample", "preferences"].includes(key) &&
     !confirm("离开会丢失未保存修改，继续吗？")
   )
     return;
@@ -719,6 +719,31 @@ async function action(code) {
       break;
     case "indexRefresh":
       await refreshIndex();
+      break;
+    case "stylePage":
+      await refreshSamples(+x);
+      break;
+    case "sample":
+      await editSample(+x, y);
+      break;
+    case "saveSample":
+    case "restoreSample":
+      await saveSample(key === "restoreSample");
+      break;
+    case "preferences":
+      await preferences(x, y);
+      break;
+    case "ruleSave":
+    case "ruleRestore":
+      await saveRules(key === "ruleRestore");
+      break;
+    case "stylePreview":
+      await previewRules();
+      break;
+    case "useAccent":
+      $("#prefAccent").value = x;
+      $("#useAccent").checked = true;
+      await previewRules();
       break;
     case "style":
       await importStyle();
@@ -941,12 +966,6 @@ modal.addEventListener("drop", async (e) => {
 });
 refresh().catch((e) => toast(e.message));
 
-function stylePanel() {
-  return panel(
-    "个人风格库",
-    `<div class="form">${field("标题或参考名称", "styleName")}${field("粘贴自己的文章、标题或笔记", "styleText", "", "area")}<input type="file" id="ref" accept=".txt,.md,image/jpeg,image/png">${btn("导入原创参考", "style")}${S.profiles.map((p) => row(esc(p.name) + sub(JSON.stringify(p.prefs)))).join("")}</div>`,
-  );
-}
 function toMarkdown(node) {
   if (node.nodeType === 3) return node.nodeValue;
   const text = [...node.childNodes].map(toMarkdown).join("");
@@ -994,17 +1013,4 @@ function rich() {
   area.hidden = !toggle;
   $("#toolbar").hidden = !toggle;
   body.closest("label").hidden = toggle;
-}
-async function importStyle() {
-  const file = $("#ref").files[0];
-  if (file?.type.startsWith("image/")) {
-    const res = await fetch("/api/style/image", { method: "POST", headers: { "X-Pulse": "1" }, body: file });
-    const data = await res.json();
-    if (!res.ok) throw Error(data.detail);
-    await refresh();
-    toast(data.message);
-  } else {
-    const name = $("#styleName").value || file?.name || "原创参考";
-    await changed("style", { name, content: file ? await file.text() : $("#styleText").value || name });
-  }
 }

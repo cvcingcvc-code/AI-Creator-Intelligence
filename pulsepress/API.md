@@ -36,12 +36,20 @@
 | POST /api/semantic | q、platform、state、days、enrich、target、allow_remote、request_id。最多查询一次向量，显示前 10 篇。未索引等情况会返回全文搜索结果和原因 |
 | POST /api/config | 提交 /api/state 的完整 config 对象，评分项合计必须为 100 |
 | POST /api/source/{sid}、/api/entry | 启停来源；新增 kind、word、value，重复关键词会移除 |
-| POST /api/style、/api/style/image | name 与 content，或直接上传 PNG、JPEG 二进制 |
+| GET /api/style?page=1 | 参考名称、启用状态、平台、类型、版本、数值和色板，每页 15 条 |
+| POST /api/style、/api/style/image | 前者提交 name、content，可选 platform、kind、enabled。后者直接上传 PNG 或 JPEG，可在查询参数指定 name、platform、enabled |
+| POST /api/style/sample/{id}/detail | 管理员按需读取原文或缩略图及历史清单。可传查询参数 target 查看旧版 |
+| POST /api/style/sample/{id}、/restore | 前者提交 rev、name、kind、platform、enabled 和文字参考的 content。后者传 rev、target，恢复为新版本 |
+| POST /api/style/rules/{platform}/detail | 管理员读取当前偏好、统计和版本记录，可选查询参数 target |
+| POST /api/style/rules/{platform}/preview | 传 rev 和 choices，使用本地示例试排文字和封面，不请求模型，不保存 |
+| POST /api/style/rules/{platform}、/restore | 前者传 rev 和 choices，后者传 rev 和 target，可用 0 恢复默认 |
 | POST /api/wechat/check | 使用服务端凭证检查草稿读取权限 |
 | POST /api/wechat/draft/{aid} | 仅人工确认后调用。rev 和明确的 confirm 字段，上传素材并创建草稿，无公开发布方法 |
 | POST /api/performance/{aid} | 仅对已回填作品提交真实指标键值，人工评分范围 0 至 5 |
 
 非成功状态包括 400 业务条件、401 身份、403 访问保护、404 记录不存在、409 版本冲突、422 格式错误。队列返回成功只表示已入队。最终状态和失败原因看 agent_runs。接口不支持代用户公开发布。
+
+风格平台使用「微信」或「小红书」，参考还可以选「通用」。文字类型为「标题」「文章」「笔记」。图片最大 6 MB、每边最多 4096 像素。choices 字段定义见 writing/preferences.py。每个平台独立维护偏好 rev。私人参考编辑和偏好保存遇到 409 时需要重读当前状态。
 
 状态接口支持 `?compact=true`，供网页刷新概览时使用，省略原始信息列表、文章全文和详细分析。source_health 分开统计订阅、正式发布主体、目录来源和主机。intelligence 是全库行业分布与近 7 日入库趋势。
 

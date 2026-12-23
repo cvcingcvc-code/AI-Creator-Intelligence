@@ -54,6 +54,10 @@ def generate(aid):
         k = d.one(c, d.cards, topic=a["topic"])
         e = d.one(c, d.events, id=d.one(c, d.topics, id=a["topic"])["event"])
         note = production.sources(c, a)
+        origin = production.origin(c, a)
+        style = (origin or {}).get("context", {}).get("style", {})
+        theme = style.get("theme", "薄荷")
+        accent = style.get("accent") or THEMES[theme][3]
         items, primary = plan(a, e, k, note["evidence"][0] if note else {})
         for i, (kind, title, content, template) in enumerate(items):
             vid = d.add(
@@ -65,11 +69,11 @@ def generate(aid):
                 heading=title,
                 content=content,
                 template=template,
-                accent=THEMES["薄荷"][3],
+                accent=accent,
                 updated=d.now(),
             )
             motif = {"动态": "材料", "互动": "对话", "实践": "命令", "提醒": "检查"}.get(kind, primary)
-            d.add(c, d.visual_styles, asset=vid, theme="薄荷", motif=motif)
+            d.add(c, d.visual_styles, asset=vid, theme=theme, motif=motif)
         # A broken layout must not be silently counted as a usable image.
         watermark = history.book(c, a)["watermark"]
         for item in history.collect(c, aid):

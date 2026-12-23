@@ -216,3 +216,7 @@ editions = table(
 )
 
 visual_styles = table("visual_styles", "asset:@visual_assets theme motif", "asset")
+
+# Private originals are versioned separately from approved, per-channel writing preferences.
+style_versions = table("style_versions", "profile:@style_profiles rev:i snapshot:j action", "profile rev")
+style_rules = table("style_rules", "platform rev:i choices:j action", "platform rev")

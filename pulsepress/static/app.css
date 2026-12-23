@@ -576,7 +576,8 @@ dialog > .spread {
   border-bottom: 1px solid var(--line);
 }
 .sheet {
-  padding: 20px;
+  --sheet-gap: 20px;
+  padding: var(--sheet-gap);
   overflow-wrap: anywhere;
 }
 .sheet .panel:last-child {
@@ -818,7 +819,7 @@ pre {
     height: 48px;
   }
   .sheet {
-    padding: 10px;
+    --sheet-gap: 10px;
   }
   .gallery {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1424,4 +1425,124 @@ input[type="file"] {
   white-space: pre-line;
   font-size: 14px;
   line-height: 1.8;
+}
+
+.styleFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.styleHub h3 {
+  margin-top: 12px;
+  font-size: 15px;
+}
+.styleHub .item {
+  flex-wrap: wrap;
+}
+.styleHub .grow {
+  min-width: 140px;
+  overflow-wrap: anywhere;
+}
+.styleHub .sub {
+  margin: 4px 0;
+}
+.swatchLine {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.styleDot {
+  display: inline-block;
+  vertical-align: middle;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  width: 20px;
+  height: 20px;
+}
+.sampleImage {
+  max-height: 350px;
+  width: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.sampleColor {
+  font-size: 12px;
+  font-family: monospace;
+  padding: 7px;
+}
+#ruleEditor fieldset,
+#sampleEdit fieldset {
+  border: none;
+  padding: 0;
+  min-width: 0;
+  margin: 0;
+}
+#sampleEdit textarea {
+  min-height: 205px;
+  max-height: 56vh;
+}
+.insightStats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 10px;
+}
+.insightStats b {
+  display: block;
+  font-size: 19px;
+  margin: 5px 0;
+}
+.styleToolbar {
+  position: sticky;
+  bottom: 0;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  padding: 12px 20px;
+  margin: 0 calc(var(--sheet-gap) * -1) calc(var(--sheet-gap) * -1);
+}
+.styleRecord summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+#ruleEditor input[type="color"] {
+  width: 62px;
+}
+.previewCard {
+  display: grid;
+  gap: 12px;
+}
+.previewCard img {
+  width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.sampleBody {
+  white-space: pre-line;
+  line-height: 1.8;
+}
+#prefChange {
+  position: sticky;
+  top: 55px;
+  background: var(--paper);
+  padding-bottom: 5px;
+}
+@media (max-width: 680px) {
+  .insightStats {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .styleToolbar {
+    padding: 10px 12px;
+  }
+  .styleToolbar p {
+    font-size: 12px;
+  }
+  .styleHub .actions button {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
 }

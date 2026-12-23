@@ -6,10 +6,10 @@ import db as d
 import models
 import providers
 from correlate import digest
-from writing import guard, news, select
+from writing import guard, news, preferences, select
 from writing.quality import bounds, requirements
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 MODES = ("自动", "开头润色", "全文改写", "本地专题")
 
 
@@ -37,13 +37,12 @@ def summary(c, article):
     return dict(generation=generated, review=history[0] if history else None)
 
 
-def voice(c, cfg):
-    stats = [
-        s["prefs"]
-        for s in d.rows(c, d.styles, order=d.styles.c.id.desc(), limit=10)
-        if "平均句长" in s["prefs"]
-    ][:3]
-    return (cfg["prompt"][:600], stats)
+def voice(c, cfg, platform):
+    effect, stats, guide, aggregate = preferences.plan(c, platform)
+    style = cfg["prompt"][:600]
+    if guide:
+        style += f"\n{platform}措辞偏好为 " + guide
+    return style, aggregate, effect, stats["samples"]
 
 
 def plan(c, tid, event, card, note, platform, fields):
@@ -57,7 +56,7 @@ def plan(c, tid, event, card, note, platform, fields):
     }
     signal = select(full, card["concept"])
     fact = news(full, signal, short=platform == "小红书")
-    style, prefs = voice(c, cfg)
+    style, prefs, effect, samples = voice(c, cfg, platform)
     ep = providers.selection(c, "TEXT")
     chosen = cfg["writing_mode"]
     mode = chosen
@@ -82,7 +81,8 @@ def plan(c, tid, event, card, note, platform, fields):
         flow=signal.lesson.flow.split("|"),
         ask=signal.lesson.ask,
         instructions=digest(style + json.dumps(prefs, ensure_ascii=False)),
-        style_count=len(prefs),
+        style_count=samples if prefs else 0,
+        style=effect,
         requested=chosen,
         outline=[s[3:] for s in fields["body"].splitlines() if s.startswith("## ")],
     )
@@ -186,7 +186,8 @@ def generate(tid, event, card, note, platform, fields):
         checks=checks,
         usage=trace.get("usage"),
     )
-    return accepted or fields, record
+    result, context["style"] = preferences.apply(accepted or fields, context["style"], fact)
+    return result, record
 
 
 def review_text(article, note, *, automatic):

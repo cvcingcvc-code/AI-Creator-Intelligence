@@ -22,11 +22,15 @@
 
 ## 写作与 V0.3
 
-先读 [WRITING.md](WRITING.md)，用 `python verify_writing.py` 检查从最新情报构建的双平台文稿。需要实测固定来源快照的多日重复保护时可加 `--replay 6`，只在临时库推进测试时钟，研究步骤仍会发出公开请求。迁移 005 包括模型操作键、写作依据和审核记录。本机模型可用时给上述 local_inference.py 追加 --author，用真实来源验证两篇自动写稿、审核和补跑。迁移 006 增加逐项核对，详见 verification.py 和 tests/test_fact_checks.py。段落改写在 writing/revisions.py 与 static/revisions.js 中。快速界面测试运行 python tests/browser_offline.py，只允许隔离临时目录和合成样本。--author 现在还会发起一次本机选段润色。迁移 007 为新版本保留配图参数，旧库只对升级时的当前版本拍快照。参考 draft_history.py、static/history.js 与 tests/test_gallery.py。不要删除早期版本使用的 PNG。迁移 008 为新版配图存主题和图形，artwork/ 需随 Docker、Windows 包一起部署。保留 visuals.classic 的兼容路径。tests/test_artwork.py 检查每个专题的排版。下一步处理个性化创作与长期供稿。文件变动后须检查 Dockerfile 与 .dockerignore 仍包含所有运行资源。
+先读 [WRITING.md](WRITING.md)，用 `python verify_writing.py` 检查从最新情报构建的双平台文稿。需要实测固定来源快照的多日重复保护时可加 `--replay 6`，只在临时库推进测试时钟，研究步骤仍会发出公开请求。迁移 005 包括模型操作键、写作依据和审核记录。本机模型可用时给上述 local_inference.py 追加 --author，用真实来源验证两篇自动写稿、审核和补跑。迁移 006 增加逐项核对，详见 verification.py 和 tests/test_fact_checks.py。段落改写在 writing/revisions.py 与 static/revisions.js 中。快速界面测试运行 python tests/browser_offline.py，只允许隔离临时目录和合成样本。--author 现在还会发起一次本机选段润色。迁移 007 为新版本保留配图参数，旧库只对升级时的当前版本拍快照。参考 draft_history.py、static/history.js 与 tests/test_gallery.py。不要删除早期版本使用的 PNG。迁移 008 为新版配图存主题和图形，artwork/ 需随 Docker、Windows 包一起部署。保留 visuals.classic 的兼容路径。tests/test_artwork.py 检查每个专题的排版。下一步处理长期供稿。文件变动后须检查 Dockerfile 与 .dockerignore 仍包含所有运行资源。
 
 ## 历史检索
 
 全文搜索见 archive.py。向量批次和查询分别检查外发许可、服务指纹、单价和当前预算。不要让普通检索、刷新或调度自动发起建索引请求。模型调用前复核完整端点配置。用 [optional/README.md](optional/README.md) 启动本机 BGE 后，可用 python tests/local_embeddings.py 检查最新情报、真实 CPU 推理、浏览器操作和重启。每轮公开数据可变。固定问法已用于开发评估，要验证泛化需另用新样本。
+
+## 个人风格偏好
+
+迁移 009 保留旧参考，首次修改时补初版。原始资料只用于本地计算。检查 style_api.py、writing/preferences.py、static/preferences.js。执行 python tests/browser_preferences.py 可隔离验证偏好试排、平台切换、图片取色和两个维度的版本恢复。个人资料与出稿快照都不能上传。
 
 ## 首要风险
 
