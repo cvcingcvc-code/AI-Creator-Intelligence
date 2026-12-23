@@ -3,13 +3,16 @@
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timedelta
+from threading import BoundedSemaphore, Lock
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
 
 import channels
+import collection_history as batches
 import db as d
 from catalog import CATALOG, describe
 from catalog import PROJECTS as PROJECTS
@@ -120,10 +123,28 @@ def web_search(url):
         yield clean(row["title"]), row["url"], None, clean(row.get("description")), None
 
 
+def primary_read(reader, url, cache):
+    """Allow one bounded retry of transient transport failures on the first document only."""
+    try:
+        return reader.get(url, metadata=cache)
+    except ReadError as error:
+        entry = reader.attempts[-1] if reader.attempts else {}
+        if (
+            error.retry_after
+            or not batches.temporary(error.code, entry.get("http"))
+            or reader.deadline - time.monotonic() < 3
+        ):
+            raise
+        entry["retry"] = True
+        time.sleep(0.6)
+        return reader.get(url, metadata=cache)
+
+
 def fetch(source):
     """Return items and a short failure reason. Never expose response bodies or API keys."""
     spec = describe(source)
     reader = Reader(custom=spec.kind == "custom")
+    reader.guard = source.get("_guard")
     report = source["_report"] = {"attempts": reader.attempts}
     if spec.kind == "search":
         try:
@@ -140,15 +161,20 @@ def fetch(source):
             report["code"] = "network"
             return [], "搜索请求失败，请检查密钥、网络与限额"
     previous = source.get("_previous", {})
-    if previous.get("retry_after") and datetime.fromisoformat(previous["retry_after"]) > datetime.now(d.TZ):
-        report.update(code="rate_limit", retry_after=previous["retry_after"])
-        return [], "上游限流，等待服务方指定的重试时间"
+    if batches.holds(previous.get("retry_after")):
+        blocked = previous.get("code") == "rate_limit"
+        report.update(
+            code="rate_limit" if blocked else "retry_after",
+            retry_after=previous["retry_after"],
+            retry_host=previous.get("retry_host") or urlsplit(spec.url).hostname,
+        )
+        return [], "上游限流，等待服务方指定的重试时间" if blocked else "等待上游指定的重试时间"
     cache = previous.get("cache")
     for i, url in enumerate((spec.url, *spec.alternatives)):
         route = "主地址" if i == 0 else "官方备用渠道"
         report.update(route=route, fallback=bool(i))
         try:
-            doc = reader.get(url, metadata=cache)
+            doc = reader.get(url, metadata=cache) if i else primary_read(reader, url, cache)
             report.update(host=urlsplit(doc.url).hostname, http=doc.status)
             if doc.status == 304:
                 report.update(
@@ -178,7 +204,8 @@ def fetch(source):
         if code == "rate_limit" and not retry:
             retry = (datetime.now(d.TZ) + timedelta(minutes=30)).isoformat(timespec="seconds")
         if retry:
-            report["retry_after"] = retry
+            last_host = reader.attempts[-1].get("host") if reader.attempts else None
+            report.update(retry_after=retry, retry_host=last_host or urlsplit(url).hostname)
         if not i:
             report["primary"] = {"code": code, "reason": reason}
         report.update(code=code)
@@ -223,7 +250,11 @@ def record(c, store, batch, source, values, error, policy):
         report["newest"] = max((v["published"] for v in rows if v["published"]), default=None)
     attempts = report.get("attempts", [])
     last = attempts[-1] if attempts else {}
-    host = report.get("host") or last.get("host") or urlsplit(source["url"]).hostname
+    host = (
+        report.get("retry_host")
+        or (last.get("host") if error else report.get("host"))
+        or urlsplit(source["url"]).hostname
+    )
     http = last.get("http") if error else report.get("http")
     # A fallback success must keep the failed primary endpoint visible.
     reason = error or (report.get("primary") or {}).get("reason")
@@ -251,24 +282,126 @@ def record(c, store, batch, source, values, error, policy):
     return state, added, len(rows) - added
 
 
-def collect(source_id=None, force=False, checkpoint=None):
+class BatchLimiter:
+    """Cap concurrent downloads per host, including alternate routes and child pages."""
+
+    def __init__(self, checks):
+        self.slots = {}
+        self.waits = {}
+        self.gate = Lock()
+        for report in checks.values():
+            info = report.get("details") or {}
+            if report["code"] == "rate_limit":
+                self.hold(info.get("retry_host") or report["host"], info.get("retry_after"))
+
+    def hold(self, host, until):
+        if not host or not batches.holds(until):
+            return
+        with self.gate:
+            current = self.waits.get(host)
+            if not current or datetime.fromisoformat(current) < datetime.fromisoformat(until):
+                self.waits[host] = until
+
+    def wait_until(self, host):
+        with self.gate:
+            until = self.waits.get(host)
+        return until if batches.holds(until) else None
+
+    @contextmanager
+    def guard(self, host):
+        with self.gate:
+            if host not in self.slots:
+                self.slots[host] = BoundedSemaphore(2)
+            slots = self.slots[host]
+        with slots:
+            if until := self.wait_until(host):
+                raise ReadError("rate_limit", "上游限流，本次未发送请求", until)
+            try:
+                yield
+            except ReadError as exc:
+                if exc.code == "rate_limit":
+                    if not exc.retry_after:
+                        exc.retry_after = (datetime.now(d.TZ) + timedelta(minutes=30)).isoformat(
+                            timespec="seconds"
+                        )
+                    self.hold(host, exc.retry_after)
+                raise
+
+    def fetch(self, source):
+        host = urlsplit(source["url"]).hostname
+        until = self.wait_until(host)
+        if until and not batches.holds(source.get("_previous", {}).get("retry_after")):
+            source["_previous"] = {"code": "rate_limit", "retry_after": until, "retry_host": host}
+        source["_guard"] = self.guard
+        try:
+            result = fetch_timed(source)
+        finally:
+            source.pop("_guard", None)
+        details = source.get("_report") or {}
+        if details.get("code") == "rate_limit":
+            self.hold(details.get("retry_host") or host, details.get("retry_after"))
+        return result
+
+
+def persist(c, batch, readings, policy, blocked):
+    # In sqlite3 legacy transaction mode SAVEPOINT alone would commit each release.
+    if c.dialect.name == "sqlite" and not c.connection.driver_connection.in_transaction:
+        c.exec_driver_sql("BEGIN IMMEDIATE")
+    store = Store(c, blocked)
+    errors = []
+    for src, (values, error) in readings:
+        try:
+            with c.begin_nested():
+                record(c, store, batch, src, values, error, policy)
+        except (
+            TypeError,
+            ValueError,
+            AttributeError,
+            OverflowError,
+            d.sa.exc.DataError,
+            d.sa.exc.IntegrityError,
+        ) as exc:
+            # A failed entry may have modified in-memory matching indexes before rollback.
+            store = Store(c, blocked)
+            report = src.setdefault("_report", {})
+            report.update(code="invalid_data")
+            report.pop("cache", None)
+            error = "条目格式错误 · " + type(exc).__name__
+            record(c, store, batch, src, [], error, policy)
+        if error:
+            errors.append(error)
+    return errors
+
+
+def collect(source_id=None, force=False, checkpoint=None, *, scope=None, source_ids=None, job=None):
+    started = d.now()
+    scope = scope or (batches.SINGLE if source_id is not None else batches.ALL)
     with d.engine.connect() as c:
         f = d.sources.c.enabled.is_(True)
         if source_id is not None:
             f = f & (d.sources.c.id == source_id)
+        elif scope in (batches.INITIAL, batches.RECOVERY):
+            # Explicit snapshot plus a fresh check; never extend the batch after confirmation.
+            ids = set(source_ids or ()) & set(batches.group(c, scope))
+            if not ids:
+                raise ValueError("当前没有符合条件的公开订阅")
+            f = f & d.sources.c.id.in_(ids) & (d.sources.c.kind != "search")
+        elif scope != batches.ALL:
+            raise ValueError("采集范围有误")
         enabled = d.rows(c, d.sources, f, d.sources.c.id)
         if not enabled:
             raise ValueError("请先启用要采集的订阅源")
         checks = latest(c)
         blocked = [k["word"].casefold() for k in d.rows(c, d.keywords) if k["kind"] == "黑名单"]
         policy = digest("|".join(sorted(blocked)))
+    limiter = BatchLimiter(checks)
     for source in enabled:
         prior = (checks.get(source["id"], {}).get("details") or {}).copy()
         if force or policy != prior.get("policy"):
             prior.pop("cache", None)
         source["_previous"] = prior
     with ThreadPoolExecutor(max_workers=5) as pool:
-        futures = [pool.submit(fetch_timed, src) for src in enabled]
+        futures = [pool.submit(limiter.fetch, src) for src in enabled]
         results = []
         try:
             for future in futures:
@@ -279,22 +412,16 @@ def collect(source_id=None, force=False, checkpoint=None):
             for future in futures:
                 future.cancel()
     batch = uuid4().hex
-    added = duplicate = ok = empty = fallback = 0
     with d.engine.begin() as c:
-        store = Store(c, blocked)
-        for src, (values, error) in zip(enabled, results, strict=True):
-            state, new, old = record(c, store, batch, src, values, error, policy)
-            ok += int(not error)
-            added += new
-            duplicate += old
-            empty += int(state == "无匹配")
-            fallback += int(state == "备用可用")
-    if not ok:
-        msg = results[0][1] if len(results) == 1 else "没有可用来源，请检查订阅和网络"
-        if all(
-            s.get("_report", {}).get("code") in ("rate_limit", "blocked", "proxy_denied", "address", "search")
-            for s in enabled
-        ):
-            raise ValueError(msg)
-        raise RuntimeError(msg)
-    return f"有数据 {ok - empty}/{len(enabled)} 源，备用 {fallback}，新增 {added}，重复 {duplicate}，无匹配 {empty}，失败 {len(enabled) - ok}"
+        errors = persist(c, batch, zip(enabled, results, strict=True), policy, blocked)
+        summary = batches.save(c, batch, scope, started, job)
+    if len(errors) == len(results):
+        msg = errors[0] if len(results) == 1 else "没有可用来源，请检查订阅和网络"
+        # The collection itself completed. Retrying a whole failed run would repeat paid search
+        # and sources that denied access. Individual transient reads were already retried once.
+        raise ValueError(msg)
+    return (
+        f"有数据 {summary['available']}/{summary['total']} 源，备用 {summary['backup']}，"
+        f"新增 {summary['added']}，重复 {summary['repeated']}，无匹配 {summary['empty']}，"
+        f"失败 {summary['failed']}，重试后可用 {summary['recovered_on_retry']}"
+    )

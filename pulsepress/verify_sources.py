@@ -10,6 +10,7 @@ from pathlib import Path
 
 def verify(path, repeat):
     os.environ.update(PULSE_DATABASE_URL="", PULSE_DATA=str(path), PULSE_ENABLE_PAID="", SEARCH_API_KEY="")
+    import collection_history
     import collector
     import db as d
     import monitor
@@ -37,9 +38,26 @@ def verify(path, repeat):
             )
             totals["added"] = sum(s["check"].get("added", 0) for s in sources)
             totals["repeated"] = sum(s["check"].get("repeated", 0) for s in sources)
-            runs.append(dict(at=d.now(), summary=totals | counts, error=error))
+            recent = d.rows(c, d.batches, order=d.batches.c.id.desc(), limit=1)
+            batch = collection_history.compare(c, recent[0]["id"]) if recent else None
+            runs.append(dict(at=d.now(), summary=totals | counts, error=error, batch=batch))
     d.engine.dispose()
     return dict(runs=runs, sources=sources)
+
+
+def describe_run(index, run):
+    batch = run.get("batch")
+    if not batch:
+        return [f"- 第 {index} 轮没有完成批次记录。"]
+    info = batch["current"]["summary"]
+    failed = "，".join(f"{k} {v} 个" for k, v in info["problems"].items()) or "无"
+    result = [
+        f"- 第 {index} 轮未取得可用条目的订阅（按原因统计）为 {failed}。触发重试 {info['retried']} 个，重试后有数据 {info['recovered_on_retry']} 个。"
+    ]
+    if batch["previous"]:
+        changed = [r["name"] + " " + r["change"] for r in batch["items"] if r["change"] != "无变化"]
+        result.append("  - 相对上轮的状态变化为 " + ("、".join(changed) or "无") + "。")
+    return result
 
 
 def report(result):
@@ -71,6 +89,10 @@ def report(result):
             + "、".join(f"{h}（{n} 个订阅）" for h, n in sorted(totals["routes"].items())),
             "- 同一网站可以托管多个独立团队的项目。发布主体数量只描述覆盖面，不代表每条消息都经过独立交叉核验。可读取目录也不代表其引用的原文可达。",
             "- 样本链接指向订阅中解析的内容。最后一列单独保留主地址的错误。代理拒绝连接无法说明站点自身的运行状态。单项来源需解析出合格条目才计入可用。",
+            "",
+            "## 逐轮对照",
+            "",
+            *[line for index, run in enumerate(result["runs"], 1) for line in describe_run(index, run)],
             "",
             "## 原有 13 个受限订阅",
             "",

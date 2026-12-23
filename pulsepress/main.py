@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, model_validator
 
 import archive
+import collection_history as batches
 import collector
 import db as d
 import draft_history as history
@@ -207,6 +208,18 @@ def get_radar(
         return radar.matches(c, q, industry, category, source, days, evidence, order, page)
 
 
+@app.get("/api/collections")
+def collection_history(page: int = 1, scope: str = "全部"):
+    with d.engine.connect() as c:
+        return batches.history(c, page, scope)
+
+
+@app.get("/api/collections/{identifier}")
+def collection_detail(identifier: int):
+    with d.engine.connect() as c:
+        return batches.compare(c, identifier)
+
+
 @app.get("/api/source/{sid}/leads")
 def related_leads(sid: int):
     with d.engine.connect() as c:
@@ -276,6 +289,12 @@ def run(data: Job):
         raise ValueError("请在历史内容库查看索引范围并确认")
     if data.kind == "来源复测":
         raise ValueError("请选择要检测的信息源")
+    if data.kind in (batches.INITIAL, batches.RECOVERY):
+        with d.engine.connect() as c:
+            sources = batches.group(c, data.kind)
+            if not sources:
+                raise ValueError("当前没有符合条件的公开订阅")
+            params = dict(sources=sources)
     if data.kind.startswith("指定"):
         with d.engine.connect() as c:
             require(c, d.topics, data.topic)

@@ -14,7 +14,9 @@
 | GET /api/source/{sid}/checks | 最近 12 次诊断、主地址错误、请求路径、公开样本和限流时间 |
 | GET /api/source/{sid}/leads | 最多 10 条二次目录中标记的相关线索，原文可用性另行确认 |
 | POST /api/source/{sid}/check | 复测一个已启用的公开来源并更新分析，遵守上游限流，拒绝付费搜索 |
-| POST /api/run | kind 为今日工作流、全网检索、分析、研究、创作、配图、批量审核、整理、复盘、备份、指定研究或指定创作。指定任务传 topic，创作再传 platform 为微信或小红书。返回任务 id。 |
+| GET /api/collections | page 从 1 开始，每页 12 批。scope 为全部、全量采集、单源复测、原有订阅复测或临时失败补采。initial 和 temporary 是当前可选来源数。 |
+| GET /api/collections/{identifier} | 当前记录、上次全量对照、逐源状态、归因和重试轨迹。地址只返回主机名。历史多源记录可作对照，未参与本批的来源另列。 |
+| POST /api/run | kind 为今日工作流、全网检索、原有订阅复测、临时失败补采、分析、研究、创作、配图、批量审核、整理、复盘、备份、指定研究或指定创作。指定任务传 topic，创作再传 platform 为微信或小红书。返回任务 id。 |
 | POST /api/cancel/{jid} | 在下一检查点取消 |
 | GET、POST /api/article/{aid} | 读取稿件、图片、版本、HTML；修改需 rev、title、body、tags、comment |
 | POST /api/decision/{aid} | rev、action、可选 text。操作为审核、核验、通过、退回、准备、已发布。退回要原因，已发布要真实平台链接。 |

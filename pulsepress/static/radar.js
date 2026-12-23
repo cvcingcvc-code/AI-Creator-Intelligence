@@ -31,7 +31,7 @@ function sourceSummary() {
  <div>${tabButton("聚合事件", "radarTab:事件", radarTab === "事件")}${tabButton("信息源管理", "radarTab:来源", radarTab === "来源")}</div>
  <div class="actions">${btn(h.available + " / " + h.enabled + " 可用", "sourceFilter:有数据", "link")}
  ${btn(h.publishers.length + " 个发布主体", "coverage", "link")}
- ${btn(h.failed + " 失败", "sourceFilter:待处理", "link danger")}</div></div>`;
+ ${btn(h.failed + " 失败", "sourceFilter:待处理", "link danger")}${btn("采集记录", "collections", "link")}</div></div>`;
 }
 function filterTools() {
   const f = radarFilter;

@@ -11,6 +11,7 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
+from urllib.parse import urlencode
 from urllib.request import urlopen
 
 from PIL import Image
@@ -63,11 +64,26 @@ def start(path):
     raise RuntimeError("server did not start")
 
 
+def save_collection(job, directory=ART):
+    """Persist only sanitized diagnostics when the isolated browser workspace goes away."""
+    records = read("collections")["items"]
+    batch = next((v for v in records if v["job"] == job["id"]), None)
+    if not batch:
+        raise AssertionError("采集任务没有对应的批次记录")
+    result = read("collections/" + str(batch["id"]))
+    name = "collection-" + result["current"]["batch"] + ".json"
+    (directory / name).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf8")
+    print("collection", name, result["current"]["summary"]["problems"], result["changes"], flush=True)
+    return result
+
+
 def wait_for_run(kind):
     for _ in range(180):
         jobs = [j for j in read()["agent_runs"] if j["kind"] == kind]
         if jobs and jobs[0]["status"] == "完成":
             print(jobs[0]["log"], flush=True)
+            if kind in ("今日工作流", "全网检索", "来源复测", "原有订阅复测", "临时失败补采"):
+                save_collection(jobs[0])
             return
         assert not jobs or jobs[0]["status"] != "失败", jobs[0]
         time.sleep(1)
@@ -143,6 +159,38 @@ def radar_checks(page, click, state):
     click("diagnose:" + sid)
     assert page.locator("dialog").evaluate("e=>e.scrollWidth<=e.clientWidth")
     click("close")
+    click("collections")
+    expect(page.locator("#collectionRows .collectionRow")).to_have_count(3)
+    page.select_option("#collectionScope", "全量采集")
+    expect(page.locator("#collectionRows .collectionRow")).to_have_count(2)
+    assert page.locator("dialog").evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
+    page.screenshot(path=ART / "collections-mobile.png")
+    page.locator("#collectionRows .collectionRow button.title").first.click()
+    expect(page.locator("dialog")).to_contain_text("与 #1")
+    page.select_option("#batchStatus", "原有订阅")
+    expect(page.locator("#batchRows .batchSource")).to_have_count(13)
+    page.fill("#batchSearch", "Hugging Face")
+    expect(page.locator("#batchRows .batchSource")).to_have_count(1)
+    page.locator(".batchSource summary").click()
+    assert page.locator("dialog").evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
+    with page.expect_download() as dl:
+        click("downloadBatch")
+    result = json.loads(dl.value.path().read_text(encoding="utf8"))
+    assert result["current"]["id"] == 2 and result["previous"]["id"] == 1
+    assert result["current"]["summary"]["total"] == len(result["items"]) == health["enabled"]
+    assert sum(r["original"] for r in result["items"]) == 13
+    page.set_viewport_size({"width": 1440, "height": 980})
+    page.locator("dialog").evaluate("el=>el.scrollTop=0")
+    page.screenshot(path=ART / "collection-detail.png")
+    click("collectionPage:1")
+    expect(page.locator("#collectionScope")).to_have_value("全量采集")
+    click("recheckGroup:原有订阅复测")
+    wait_for_run("原有订阅复测")
+    rec = read("collections")["items"][0]
+    assert rec["scope"] == "原有订阅复测" and rec["summary"]["total"] == 13
+    assert read("collections/" + str(rec["id"]))["previous"]["id"] == 2
+    assert len(read("collections?" + urlencode({"scope": "全量采集"}))["items"]) == 2
+    page.set_viewport_size({"width": 390, "height": 844})
     click("radarTab:事件")
     click("radarReset")
     expect(page.locator("#results article")).to_have_count(20)

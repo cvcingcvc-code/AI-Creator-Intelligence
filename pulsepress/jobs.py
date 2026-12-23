@@ -7,6 +7,7 @@ from time import monotonic
 from apscheduler.schedulers.background import BackgroundScheduler
 
 import backup
+import collection_history as batches
 import collector
 import db as d
 import editorial as ed
@@ -20,6 +21,8 @@ PLANS = {
     "全网检索": ["采集", "分析"],
     "语义索引": ["语义索引"],
     "来源复测": ["来源复测", "分析"],
+    batches.INITIAL: [batches.INITIAL, "分析"],
+    batches.RECOVERY: [batches.RECOVERY, "分析"],
     "分析": ["分析"],
     "研究": ["分析", "研究"],
     "创作": ["创作"],
@@ -141,9 +144,13 @@ def stage(name, p):
     if name == "语义索引":
         return semantics.build(p, current_id, checkpoint)
     if name == "采集":
-        return collector.collect(checkpoint=checkpoint)
+        return collector.collect(checkpoint=checkpoint, job=current_id)
     if name == "来源复测":
-        return collector.collect(source_id=p["source"], force=True, checkpoint=checkpoint)
+        return collector.collect(source_id=p["source"], force=True, checkpoint=checkpoint, job=current_id)
+    if name in (batches.INITIAL, batches.RECOVERY):
+        return collector.collect(
+            scope=name, source_ids=p["sources"], force=True, checkpoint=checkpoint, job=current_id
+        )
     if name == "分析":
         return ed.analyze()
     if name == "研究":

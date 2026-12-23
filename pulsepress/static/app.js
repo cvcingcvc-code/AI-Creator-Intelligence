@@ -205,7 +205,7 @@ function jobsPanel() {
           `<details><summary>${esc(j.kind)}　${tag(j.status, j.status === "失败" ? "pink" : "blue")}　${stamp(j.created)}</summary>${j.log.map(sub).join("")}${j.error ? sub(j.error) : ""}${inProgress(j) ? btn("取消任务", "cancel:" + j.id) : btn("重新执行", "retry:" + j.id)}</details>`,
       )
       .join(""),
-    btn("刷新", "refresh", "link", "refresh"),
+    btn("采集记录", "collections", "link") + btn("刷新", "refresh", "link", "refresh"),
   );
 }
 function settings() {
@@ -569,6 +569,21 @@ async function action(code) {
       break;
     case "coverage":
       showCoverage();
+      break;
+    case "collections":
+      await showCollections();
+      break;
+    case "collectionPage":
+      await showCollections(+x, collectionScope);
+      break;
+    case "batch":
+      await showBatch(+x);
+      break;
+    case "downloadBatch":
+      downloadBatch();
+      break;
+    case "recheckGroup":
+      await run(x);
       break;
     case "diagnose":
       await showCheck(x);

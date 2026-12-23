@@ -220,3 +220,7 @@ visual_styles = table("visual_styles", "asset:@visual_assets theme motif", "asse
 # Private originals are versioned separately from approved, per-channel writing preferences.
 style_versions = table("style_versions", "profile:@style_profiles rev:i snapshot:j action", "profile rev")
 style_rules = table("style_rules", "platform rev:i choices:j action", "platform rev")
+
+# Full scans and partial retests have different denominators. No private URLs in job summaries.
+batches = table("collection_batches", "batch scope job:@agent_runs started finished summary:j", "batch")
+sa.Index("ix_batches_scope_id", batches.c.scope, batches.c.id)

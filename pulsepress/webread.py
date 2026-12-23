@@ -7,6 +7,7 @@ import re
 import socket
 import ssl
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -143,6 +144,7 @@ class Reader:
     def __init__(self, custom=False, seconds=35):
         self.custom = custom
         self.attempts = []
+        self.guard = None
         self.deadline = time.monotonic() + seconds
 
     def get(self, url, limit=MAX_BYTES, metadata=None):
@@ -167,14 +169,17 @@ class Reader:
                     for field, name in [("etag", "If-None-Match"), ("modified", "If-Modified-Since")]:
                         if metadata.get(field):
                             headers[name] = metadata[field]
-                with httpx.stream(
-                    "GET",
-                    url,
-                    verify=TLS,
-                    headers=headers,
-                    timeout=min(12.0, remaining),
-                    follow_redirects=False,
-                ) as r:
+                with (
+                    self.guard(attempt["host"]) if self.guard else nullcontext(),
+                    httpx.stream(
+                        "GET",
+                        url,
+                        verify=TLS,
+                        headers=headers,
+                        timeout=min(12.0, remaining),
+                        follow_redirects=False,
+                    ) as r,
+                ):
                     status = r.status_code
                     attempt["http"] = status
                     if status in (301, 302, 303, 307, 308):

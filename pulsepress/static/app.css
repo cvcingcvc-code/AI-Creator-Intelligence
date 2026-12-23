@@ -1546,3 +1546,80 @@ input[type="file"] {
     padding-right: 10px;
   }
 }
+.collectionRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px auto;
+  align-items: center;
+  gap: 18px;
+}
+.collectionRow p,
+.batchNote p,
+.batchSource p {
+  line-height: 1.65;
+  margin: 4px 0;
+}
+.sourceRatio {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.sourceRatio .bar {
+  margin: 0;
+  flex: 1;
+}
+.sourceRatio .bar i {
+  background: var(--green);
+}
+.batchSource summary,
+.batchNote summary {
+  font-weight: 500;
+  cursor: pointer;
+}
+.batchSource summary .badges {
+  float: right;
+  display: flex;
+  gap: 5px;
+  font-size: 13px;
+  align-items: center;
+}
+.batchSource summary::after {
+  content: "";
+  display: block;
+  clear: both;
+}
+.batchNote {
+  padding: 7px 0;
+}
+.hostList {
+  font-family: monospace;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.batchAttempts {
+  padding: 0 0 0 22px;
+  font-size: 13px;
+  line-height: 1.75;
+}
+#batchRows {
+  margin-top: 12px;
+}
+#collectionScope {
+  width: auto;
+}
+@media (max-width: 680px) {
+  .collectionRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .collectionRow > div:first-child {
+    grid-column: 1/-1;
+  }
+  .batchSource summary .badges {
+    float: none;
+    flex-wrap: wrap;
+    margin-top: 6px;
+  }
+  #batchSearch {
+    flex-basis: 100%;
+  }
+}
